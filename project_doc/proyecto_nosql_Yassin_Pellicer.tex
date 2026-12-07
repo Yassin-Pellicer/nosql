@@ -362,8 +362,8 @@ la población y hash del resultado. \\ \hline
 \caption{Requisitos funcionales de Cassandra.}\label{tab:rf-cassandra}\\ \hline
 \textbf{ID} & \textbf{Requisito} \\ \hline
 \endhead
-RF-06 & Registrar las actas y los resultados por mesa y candidatura que remite
-cada mesa tras el escrutinio. \\ \hline
+RF-06 & Registrar el escrutinio de cada mesa mediante records incrementales
+cada 100 votos y los resultados por candidatura de la convocatoria. \\ \hline
 RF-07 & Consolidar los resultados por municipio, provincia y circunscripción y
 servir los agregados para los paneles. \\ \hline
 
@@ -414,8 +414,11 @@ que constituyen la estructura territorial del proceso.
 \texttt{Province} & \texttt{provinceId}, \texttt{name}. \\ \hline
 \texttt{Municipality} & \texttt{municipalityId}, \texttt{name},
 \texttt{population}. \\ \hline
-\texttt{ElectoralSection} & \texttt{sectionId}, \texttt{code}. \\ \hline
-\texttt{PollingStation} & \texttt{stationId}, \texttt{code}. \\ \hline
+\texttt{ElectoralSection} & \texttt{sectionId}
+($=$ \texttt{processId} $+$ \texttt{municipalityId} $+$ \texttt{code}),
+\texttt{code}. \\ \hline
+\texttt{PollingStation} & \texttt{stationId}
+($=$ \texttt{sectionId} $+$ \texttt{code}), \texttt{code}. \\ \hline
 \texttt{Person} & \texttt{personId} (UUID), \texttt{name}, \texttt{surname1},
 \texttt{surname2}, \texttt{age}. \\ \hline
 
@@ -423,6 +426,9 @@ que constituyen la estructura territorial del proceso.
 
 \begin{longtable}{|L{0.32\textwidth}|L{0.60\textwidth}|}
 \caption{Relaciones del dominio electoral.}\label{tab:rel-dominio-electoral}\\ \hline
+\textbf{Relación} & \textbf{Multiplicidad y significado} \\ \hline
+\endfirsthead
+\hline
 \textbf{Relación} & \textbf{Multiplicidad y significado} \\ \hline
 \endhead
 Institution -- ElectionProcess (ORGANIZES) & $1 \to *$: una institución
@@ -435,10 +441,23 @@ Municipality -- ElectoralSection (CONTAINS) & $1 \to *$: un municipio contiene
 varias secciones. \\ \hline
 Person -- ElectoralSection (REGISTERED\_IN) & $* \to 1$: cada persona está
 inscrita en una sección. \\ \hline
-ElectoralSection -- PollingStation (CONTAINS) & $1 \to 3$: cada sección
-contiene tres mesas. \\ \hline
+ElectoralSection -- PollingStation (CONTAINS) & $1 \to 1..3$: cada sección
+contiene entre una y tres mesas, según su población elegible. \\ \hline
 
 \end{longtable}
+
+La identidad de sección y mesa incorpora el proceso electoral. El código de una
+sección o de una mesa se repite en cada convocatoria, por lo que la clave se
+compone de forma jerárquica:
+\[
+\texttt{sectionId} = \texttt{processId} + \texttt{municipalityId} + \texttt{code},
+\qquad
+\texttt{stationId} = \texttt{sectionId} + \texttt{code}.
+\]
+De este modo, la misma mesa física genera un nodo \texttt{PollingStation}
+distinto en cada proceso, y las actas, resultados e incidencias que cuelgan de
+ella quedan automáticamente cualificados por la convocatoria a la que
+pertenecen.
 
 \subsubsection{Módulo de sorteos (MongoDB)}
 Contiene las entidades del sorteo, su auditoría y las asignaciones de miembros
@@ -463,6 +482,9 @@ de mesa.
 
 \begin{longtable}{|L{0.32\textwidth}|L{0.60\textwidth}|}
 \caption{Relaciones del módulo de sorteos.}\label{tab:rel-dominio-sorteos}\\ \hline
+\textbf{Relación} & \textbf{Multiplicidad y significado} \\ \hline
+\endfirsthead
+\hline
 \textbf{Relación} & \textbf{Multiplicidad y significado} \\ \hline
 \endhead
 ElectionProcess -- Draw (RUNS) & $1 \to *$: un proceso ejecuta varios
@@ -489,36 +511,54 @@ enumeraciones:
 \end{itemize}
 
 \subsubsection{Módulo de escrutinio (Cassandra)}
-Contiene las entidades del registro de actas y resultados del escrutinio.
+Contiene el registro del escrutinio, los resultados por candidatura y las
+incidencias. El recuento se realiza la noche de la jornada electoral, entre
+las 20:00 y las 23:00. Primero se cuentan las papeletas sin abrir para obtener
+\texttt{totalVotes}, el total de votos emitidos en la mesa; después, cada 100
+votos contados se emite un \texttt{Record} por cada candidatura que haya
+recibido votos en ese lote. El campo \texttt{votes} es acumulado: incluye los
+votos procesados en los lotes anteriores.
 
 \begin{longtable}{|L{0.22\textwidth}|L{0.66\textwidth}|}
 \caption{Entidades del módulo de escrutinio.}\label{tab:dominio-escrutinio}\\ \hline
 \textbf{Entidad} & \textbf{Atributos principales} \\ \hline
 \endhead
-\texttt{Record} & \texttt{recordId} (UUID), \texttt{scrutinyDate},
-\texttt{receptionDate}, \texttt{documentHash}, \texttt{version}. \\ \hline
-\texttt{StationResult} & \texttt{resultId} (UUID), \texttt{validVotes},
-\texttt{blankVotes}, \texttt{nullVotes}, \texttt{voters}, \texttt{census}. \\ \hline
+\texttt{Record} & \texttt{recordId} (UUID), \texttt{scrutinyDate} (día y hora
+del escrutinio), \texttt{totalVotes}, \texttt{votes} (acumulado),
+\texttt{sequence} (número de lote de 100). \\ \hline
 \texttt{Candidacy} & \texttt{candidacyId} (UUID), \texttt{name},
-\texttt{acronym}. \\ \hline
-\texttt{CandidacyResult} & \texttt{candidacyResultId} (UUID), \texttt{votes}. \\ \hline
+\texttt{acronym}, \texttt{processId}, \texttt{type}. \\ \hline
 \texttt{Incident} & \texttt{incidentId} (UUID), \texttt{description},
 \texttt{date}, \texttt{status}. \\ \hline
+\texttt{ElectoralMinute} & \texttt{minuteId} (UUID), \texttt{scrutinyDate},
+\texttt{receptionDate}, \texttt{status}, \texttt{documentHash},
+\texttt{version}. \\ \hline
 
 \end{longtable}
+
+Las candidaturas incluyen dos pseudo-candidaturas, \textbf{EN BLANCO} y
+\textbf{NULOS}, para que los votos en blanco y los nulos entren en el mismo flujo
+de recuento sin alterar el modelo. El atributo \texttt{type} las distingue de
+las candidaturas de partido (\texttt{PARTY}, \texttt{BLANK}, \texttt{NULL}).
+
+No se modela una entidad de resultado por candidatura y mesa: al ser
+\texttt{votes} acumulado, el resultado de una candidatura en una mesa es
+directamente su \texttt{Record} de mayor \texttt{sequence} para esa mesa. Así se
+evita duplicar la misma información en dos entidades.
 
 \begin{longtable}{|L{0.32\textwidth}|L{0.60\textwidth}|}
 \caption{Relaciones del módulo de escrutinio.}\label{tab:rel-dominio-escrutinio}\\ \hline
 \textbf{Relación} & \textbf{Multiplicidad y significado} \\ \hline
 \endhead
-PollingStation -- Record (HAS\_RECORD) & $1 \to *$: una mesa tiene varios
-registros de acta. \\ \hline
-Record -- StationResult (CONTAINS) & $1 \to 1$: cada acta contiene un
-resultado de mesa. \\ \hline
-StationResult -- CandidacyResult (INCLUDES) & $1 \to *$: un resultado incluye
-los votos de cada candidatura. \\ \hline
-Candidacy -- CandidacyResult (OBTAINS) & $1 \to *$: una candidatura obtiene
-resultados en varias mesas. \\ \hline
+ElectionProcess -- Candidacy (HAS\_CANDIDACY) & $1 \to *$: un proceso tiene
+varias candidaturas, incluidas las pseudo-candidaturas EN BLANCO y NULOS. \\ \hline
+PollingStation -- Record (HAS\_RECORD) & $1 \to *$: una mesa emite un record
+por candidatura cada 100 votos. \\ \hline
+Candidacy -- Record (RECEIVES\_VOTES) & $1 \to *$: cada record acumula los
+votos de una candidatura en un lote. \\ \hline
+PollingStation -- ElectoralMinute (HAS\_MINUTE) & $1 \to *$: una mesa emite
+su acta electoral, con la hora de escrutinio, la recepción y el hash del
+documento. \\ \hline
 PollingStation -- Incident (HAS\_INCIDENT) & $1 \to *$: una mesa puede
 registrar incidencias. \\ \hline
 
@@ -583,7 +623,9 @@ este proceso se aplican las siguientes restricciones de escala:
         generadas.
   \item Se crea una \textbf{sección electoral por cada 1\,000 habitantes},
         redondeando por exceso.
-  \item Cada sección contiene \textbf{3 mesas electorales}.
+  \item Cada sección contiene \textbf{entre una y tres mesas electorales}, en
+        función de su población elegible: una si hay menos de 18 personas
+        elegibles, dos si hay menos de 27 y tres en caso contrario.
   \item Las \textbf{personas} se generan de forma sintética: la población
         reducida de cada municipio se reparte entre sus secciones con pesos
         aleatorios, y a cada persona se le asignan nombre, apellidos y edad
@@ -681,6 +723,9 @@ dirección y significado.
 \begin{longtable}{|L{0.46\textwidth}|L{0.46\textwidth}|}
 \caption{Relaciones del grafo Neo4j.}\label{tab:neo4j-relaciones}\\ \hline
 \textbf{Relación (dirección)} & \textbf{Significado} \\ \hline
+\endfirsthead
+\hline
+\textbf{Relación (dirección)} & \textbf{Significado} \\ \hline
 \endhead
 \texttt{(Institution)-[:ORGANIZES]->(ElectionProcess)} & La institución
 organiza el proceso. \\ \hline
@@ -751,9 +796,13 @@ y, por último, las personas.
   \item \textbf{Secciones.} Una sección por cada 1\,000 habitantes de la
         población reducida, redondeando por exceso
         (\texttt{ceil(round(population/100)/1000)}). El identificador
-        concatena el del municipio con un código de cuatro dígitos.
-  \item \textbf{Mesas.} Tres mesas por sección (\texttt{PS1}, \texttt{PS2} y
-        \texttt{PS3}).
+        concatena el \texttt{processId}, el del municipio y un código de cuatro
+        dígitos.
+  \item \textbf{Mesas.} Cada sección recibe entre una y tres mesas
+        (\texttt{PS1}, \texttt{PS2}, \texttt{PS3}) según su población elegible:
+        una si tiene menos de 18 personas elegibles, dos si tiene menos de 27 y
+        tres en caso contrario. Así cada sección dispone siempre de al menos
+        9 personas por mesa.
   \item \textbf{Personas.} La población reducida del municipio se reparte entre
         sus secciones con pesos aleatorios (entre 0,8 y 1,2) que suman
         exactamente el total. Cada persona recibe un \texttt{personId} aleatorio
@@ -763,7 +812,7 @@ y, por último, las personas.
 \end{itemize}
 
 Como comprobación, el script inserta al final a la persona \texttt{Yassin
-Pellicer Lamla} (el autor), inscrita en la sección \texttt{460170001} del
+Pellicer Lamla} (el autor), inscrita en la sección \texttt{GE-2026-29N460170001} del
 municipio de Alzira (Valencia), que sirve además para validar las consultas
 del apartado siguiente.
 
@@ -1068,17 +1117,21 @@ repetirse sin duplicar el censo.
 \paragraph{Fase 2: sorteo por mesa.}
 \texttt{phase2\_draw} consulta de nuevo Neo4j para obtener todas las mesas
 (\texttt{PollingStation}) con la sección a la que pertenecen. Agrupa los
-elegibles por sección y, para cada mesa con población disponible, calcula el
-\texttt{populationHash} como el SHA-256 de los identificadores ordenados de su
-sección. Después crea un generador determinista sembrado con
-\texttt{"<SEED>:<stationId>"}, donde \texttt{SEED = 20261129}, y selecciona 9
-personas sin reemplazo. Con las personas elegidas calcula el
-\texttt{resultHash} y escribe un documento en \texttt{draws} con
-\texttt{drawId}, \texttt{processId}, \texttt{stationId},
+elegibles por sección y reparte de forma disjunta las personas entre las mesas
+de una misma sección: un generador determinista sembrado con
+\texttt{"<SEED>:<stationId>"}, donde \texttt{SEED = 20261129}, selecciona 9
+personas sin reemplazo de las que aún no han sido asignadas en esa sección, de
+modo que ninguna persona queda designada en dos mesas. Para cada mesa calcula
+el \texttt{populationHash} como el SHA-256 de los identificadores ordenados de la
+sección y, con las personas elegidas, el \texttt{resultHash}. La generación de
+Neo4j crea solo las mesas que la sección puede cubrir (una con menos de 18
+elegibles, dos con menos de 27 y tres en caso contrario), por lo que no hace
+falta recurrir a personas de otra sección. Tras ello escribe un documento en
+\texttt{draws} con \texttt{drawId}, \texttt{processId}, \texttt{stationId},
 \texttt{executionDate}, el algoritmo empleado, la semilla, ambos hashes y el
 estado \texttt{EXECUTED}. La misma población y la misma semilla producen
 siempre la misma selección y los mismos hashes, lo que permite auditar y
-reproducir el sorteo. Las mesas sin elegibles se omiten.
+reproducir el sorteo.
 
 \paragraph{Fase 3: designaciones.}
 \texttt{phase3\_assignments} reparte las 9 personas seleccionadas de cada mesa:
@@ -1166,10 +1219,11 @@ multilínea.
 % =====================================================================
 
 \subsubsection{Responsabilidad y justificación}
-Cassandra almacena las actas, los resultados por mesa y los agregados del
-escrutinio. Se elige frente a un SGBD relacional porque el patrón dominante
-son escrituras masivas y concurrentes durante una ventana de tiempo muy
-corta, con necesidad de seguir aceptando datos aunque falle un nodo. El
+Cassandra almacena el escrutinio: los records incrementales de cada mesa, los
+resultados por candidatura y los agregados del recuento. Se elige frente a un
+SGBD relacional porque el patrón dominante son escrituras masivas y concurrentes
+durante una ventana de tiempo muy corta (la noche electoral, entre las 20:00 y
+las 23:00), con necesidad de seguir aceptando datos aunque falle un nodo. El
 modelo wide-column y la replicación por particiones encajan con el recuento
 por mesa, municipio y provincia.
 
@@ -1190,8 +1244,9 @@ Q2 & Resultados de un municipio & proceso, provincia, municipio \\ \hline
 Q3 & Resultados de una provincia & proceso, provincia \\ \hline
 Q4 & Resultados de una candidatura & proceso, candidatura \\ \hline
 Q5 & Estado de recepción de actas & proceso, provincia, municipio \\ \hline
-Q6 & Historial de versiones de un resultado & proceso, mesa, versión \\ \hline
-Q7 & Incidencias de una mesa & proceso, mesa \\ \hline
+Q6 & Evolución del escrutinio de una mesa (records) & proceso, provincia,
+municipio, mesa \\ \hline
+Q7 & Incidencias de una mesa & proceso, provincia, municipio, mesa \\ \hline
 
 \end{longtable}
 
@@ -1202,76 +1257,167 @@ diseñan para que cada consulta se resuelva con una sola partición.
 \begin{longtable}{|L{0.27\textwidth}|L{0.30\textwidth}|L{0.35\textwidth}|}
 \caption{Tablas lógicas de Cassandra.}\label{tab:tablas-cassandra}\\ \hline
 \textbf{Tabla} & \textbf{Clave de partición} & \textbf{Finalidad} \\ \hline
+\endfirsthead
+\hline
+\textbf{Tabla} & \textbf{Clave de partición} & \textbf{Finalidad} \\ \hline
 \endhead
-\texttt{resultados\_por\_mesa} & proceso, provincia, municipio & Resultados de
-cada mesa y candidatura. \\ \hline
-\texttt{resultados\_por\_\allowbreak municipio} & proceso, provincia,
-municipio & Agregado municipal por candidatura. \\ \hline
-\texttt{resultados\_por\_\allowbreak provincia} & proceso, provincia &
-Agregado provincial. \\ \hline
-\texttt{resultados\_por\_\allowbreak candidatura} & proceso, candidatura &
-Totales por candidatura. \\ \hline
-\texttt{actas\_\allowbreak electorales} & proceso, provincia, municipio &
-Actas recibidas y su estado. \\ \hline
-\texttt{estado\_\allowbreak escrutinio} & proceso, provincia, municipio &
-Seguimiento de mesas computadas. \\ \hline
-\texttt{historial\_\allowbreak resultados} & proceso, mesa & Versiones y
-correcciones. \\ \hline
-\texttt{incidencias\_\allowbreak escrutinio} & proceso, mesa & Observaciones e
-incidencias. \\ \hline
+\texttt{resultsByStation} & process, province, municipality & Agregado
+derivado: último record acumulado por candidatura y mesa. \\ \hline
+\texttt{resultsByMunicipality} & process, province, municipality &
+Agregado municipal derivado de los records. \\ \hline
+\texttt{resultsByProvince} & process, province & Agregado provincial
+derivado de los records. \\ \hline
+\texttt{resultsByCandidacy} & process, candidacy & Resultados derivados de
+una candidatura en todas las mesas. \\ \hline
+\texttt{candidacies} & process & Catálogo de candidaturas, con las
+pseudo-candidaturas BLANK y NULL. \\ \hline
+\texttt{records} & process, province, municipality & Evolución incremental
+cada 100 votos. \\ \hline
+\texttt{electoralMinutes} & process, province, municipality & Actas
+recibidas y su estado. \\ \hline
+\texttt{incidents} & process, province, municipality & Observaciones e
+incidencias por mesa. \\ \hline
 
 \end{longtable}
 
+\noindent Las tablas \texttt{resultsBy*} no representan una entidad del
+dominio: son vistas materializadas que se recalculan a partir de
+\texttt{records}, tomando el \texttt{votes} del record con mayor
+\texttt{sequence} de cada candidatura en cada mesa. La fuente de verdad del
+escrutinio son los records incrementales.
+
 \subsubsection{CQL de creación}
 \begin{lstlisting}
-CREATE KEYSPACE IF NOT EXISTS sistema_electoral
+CREATE KEYSPACE IF NOT EXISTS electoral_system
 WITH replication = {
     'class': 'NetworkTopologyStrategy',
-    'datacenter1': 3
+    'datacenter1': 6
 };
 
-CREATE TABLE IF NOT EXISTS sistema_electoral.resultados_por_mesa (
-    proceso_id       UUID,
-    provincia_id     INT,
-    municipio_id     INT,
-    mesa_id          UUID,
-    candidatura_id   UUID,
-    votos            INT,
-    votos_blancos    INT,
-    votos_nulos      INT,
-    censo            INT,
-    votantes         INT,
-    fecha_recepcion  TIMESTAMP,
-    version          INT,
+CREATE TABLE IF NOT EXISTS electoral_system."candidacies" (
+    "processId"      TEXT,
+    "candidacyId"    UUID,
+    "name"           TEXT,
+    "acronym"        TEXT,
+    "type"           TEXT,   -- PARTY | BLANK | NULL
+    PRIMARY KEY (("processId"), "candidacyId")
+);
+
+CREATE TABLE IF NOT EXISTS electoral_system."resultsByStation" (
+    "processId"      TEXT,
+    "provinceId"     INT,
+    "municipalityId" INT,
+    "stationId"      TEXT,   -- processId + municipalityId + sectionCode + stationCode
+    "candidacyId"    UUID,
+    "votes"          BIGINT,
+    "scrutinyDate"   TIMESTAMP,
     PRIMARY KEY (
-        (proceso_id, provincia_id, municipio_id),
-        mesa_id,
-        candidatura_id
+        ("processId", "provinceId", "municipalityId"),
+        "stationId",
+        "candidacyId"
     )
 );
 
-CREATE TABLE IF NOT EXISTS sistema_electoral.actas_electorales (
-    proceso_id       UUID,
-    provincia_id     INT,
-    municipio_id     INT,
-    mesa_id          UUID,
-    acta_id          UUID,
-    fecha_escrutinio TIMESTAMP,
-    fecha_recepcion  TIMESTAMP,
-    estado           TEXT,
-    hash_documento   TEXT,
-    version          INT,
+CREATE TABLE IF NOT EXISTS electoral_system."resultsByMunicipality" (
+    "processId"      TEXT,
+    "provinceId"     INT,
+    "municipalityId" INT,
+    "candidacyId"    UUID,
+    "votes"          BIGINT,
     PRIMARY KEY (
-        (proceso_id, provincia_id, municipio_id),
-        mesa_id,
-        acta_id
+        ("processId", "provinceId", "municipalityId"),
+        "candidacyId"
+    )
+);
+
+CREATE TABLE IF NOT EXISTS electoral_system."resultsByProvince" (
+    "processId"      TEXT,
+    "provinceId"     INT,
+    "candidacyId"    UUID,
+    "votes"          BIGINT,
+    PRIMARY KEY (("processId", "provinceId"), "candidacyId")
+);
+
+CREATE TABLE IF NOT EXISTS electoral_system."resultsByCandidacy" (
+    "processId"      TEXT,
+    "candidacyId"    UUID,
+    "provinceId"     INT,
+    "municipalityId" INT,
+    "stationId"      TEXT,
+    "votes"          BIGINT,
+    PRIMARY KEY (
+        ("processId", "candidacyId"),
+        "provinceId",
+        "municipalityId",
+        "stationId"
+    )
+);
+
+CREATE TABLE IF NOT EXISTS electoral_system."records" (
+    "processId"      TEXT,
+    "provinceId"     INT,
+    "municipalityId" INT,
+    "stationId"      TEXT,
+    "candidacyId"    UUID,
+    "recordId"       UUID,
+    "sequence"       INT,
+    "scrutinyDate"   TIMESTAMP,
+    "totalVotes"     BIGINT,
+    "votes"          BIGINT,
+    PRIMARY KEY (
+        ("processId", "provinceId", "municipalityId"),
+        "stationId",
+        "sequence",
+        "scrutinyDate",
+        "candidacyId"
+    )
+);
+
+CREATE TABLE IF NOT EXISTS electoral_system."electoralMinutes" (
+    "processId"      TEXT,
+    "provinceId"     INT,
+    "municipalityId" INT,
+    "stationId"      TEXT,
+    "minuteId"      UUID,
+    "scrutinyDate"   TIMESTAMP,
+    "receptionDate"  TIMESTAMP,
+    "status"         TEXT,
+    "documentHash"   TEXT,
+    "version"        INT,
+    PRIMARY KEY (
+        ("processId", "provinceId", "municipalityId"),
+        "stationId",
+        "minuteId"
+    )
+);
+
+CREATE TABLE IF NOT EXISTS electoral_system."incidents" (
+    "processId"      TEXT,
+    "provinceId"     INT,
+    "municipalityId" INT,
+    "stationId"      TEXT,
+    "incidentId"     UUID,
+    "description"    TEXT,
+    "date"           TIMESTAMP,
+    "status"         TEXT,
+    PRIMARY KEY (
+        ("processId", "provinceId", "municipalityId"),
+        "stationId",
+        "incidentId"
     )
 );
 \end{lstlisting}
 
 \noindent La clave de partición distribuye los datos por proceso, provincia y
-municipio. Hay que vigilar municipios con particiones excesivamente grandes y
-separar, si es necesario, los totales de los registros de actas.
+municipio. El identificador \texttt{stationId} es la cadena compuesta
+\texttt{processId + municipalityId + sectionCode + stationCode}, de modo que la
+misma mesa física no colisiona con la de otra convocatoria. \texttt{records}
+guarda la evolución incremental (un registro por candidatura y lote de 100
+votos), mientras que las tablas \texttt{resultsBy*} son agregados
+derivados que recalculan el total final por mesa, municipio, provincia y
+candidatura a partir del último record acumulado. Hay que vigilar municipios con
+particiones excesivamente grandes y separar, si es necesario, los records de los
+totales.
 
 \subsubsection{Creación en el clúster}
 \begin{lstlisting}
@@ -1282,48 +1428,120 @@ nodetool status
 cqlsh <ip-nodo-cassandra> 9042
 
 # Verificar el keyspace
-DESCRIBE KEYSPACE sistema_electoral;
+DESCRIBE KEYSPACE electoral_system;
 \end{lstlisting}
 
-\pendiente{Documentar las IPs, los nombres de los nodos y el factor de
-replicación real del clúster de la asignatura.}
+El clúster se levanta con Docker Compose sobre 6 nodos
+(\texttt{cass1}--\texttt{cass6}) en la red \texttt{cassnet}. \texttt{cass1} y
+\texttt{cass2} actúan como seeds y el arranque es secuencial (un nodo cada vez)
+para evitar colisiones de tokens. \texttt{init-cluster.sh} espera a que los 6
+nodos estén \texttt{UN} y aplica el esquema. La réplica es
+\texttt{'datacenter1': 6}, de modo que cada partición se guarda en los 6 nodos.
 
 \subsubsection{Carga de datos}
-La carga puede hacerse con \texttt{COPY FROM} para volúmenes pequeños o con
-\texttt{cassandra-loader} / scripts para volúmenes mayores.
+Los resultados se generan y cargan con \texttt{simulate\_results.py}, que lee el
+fichero \texttt{parties.json} (partidos y porcentaje base de voto) y obtiene de
+Neo4j la estructura territorial. Para cada mesa simula la participación y el
+reparto de votos, emite los records incrementales y materializa los agregados.
+La semilla es el \texttt{stationId}, por lo que la carga es reproducible.
 
 \begin{lstlisting}
-COPY sistema_electoral.resultados_por_mesa
-FROM 'resultados_por_mesa.csv'
-WITH HEADER = TRUE;
+{
+  "processId": "GE-2026-29N",
+  "turnout": { "mean": 0.795, "std": 0.03 },
+  "parties": [
+    { "acronym": "PP",      "share": 0.33, ... },
+    { "acronym": "PSOE",    "share": 0.29, ... },
+    { "acronym": "VOX",     "share": 0.16, ... },
+    { "acronym": "PODEMOS", "share": 0.05, ... },
+    { "acronym": "FA",      "share": 0.05, ... }
+  ]
+}
 \end{lstlisting}
 
-\pendiente{Incluir el script de generación de datos sintéticos, el número de
-filas cargadas y el tiempo de carga.}
+\begin{lstlisting}
+python3 simulate_results.py --reset
+\end{lstlisting}
+
+\noindent Una ejecución completa sobre las 1.989 mesas genera 5 candidaturas,
+9.784 resultados por mesa, 16.528 records, 1.989 actas y 39 incidencias, con un
+total de 232.314 votos emitidos.
 
 \subsubsection{Consultas de ejemplo}
+El script \texttt{run-queries.sh} ejecuta \texttt{queries.cql} mediante
+\texttt{run\_queries.py} y muestra cada resultado con su título. Las seis
+consultas son:
 \begin{lstlisting}
--- Resultados de una mesa concreta
-SELECT candidatura_id, votos
-FROM sistema_electoral.resultados_por_mesa
-WHERE proceso_id = ?
-  AND provincia_id = ?
-  AND municipio_id = ?
-  AND mesa_id = ?;
+-- Q1. Rastro del escrutinio de una mesa agrupado por lote y fecha
+SELECT "sequence", "scrutinyDate", "candidacyId", "recordId",
+       "totalVotes", "votes"
+FROM electoral_system."records"
+WHERE "processId" = 'GE-2026-29N'
+  AND "provinceId" = 46
+  AND "municipalityId" = 46017
+  AND "stationId" = 'GE-2026-29N460170001PS1'
+ORDER BY "sequence" ASC, "scrutinyDate" ASC, "candidacyId" ASC
+LIMIT 50;
 
--- Estado de las actas de un municipio
-SELECT mesa_id, estado, fecha_recepcion
-FROM sistema_electoral.actas_electorales
-WHERE proceso_id = ?
-  AND provincia_id = ?
-  AND municipio_id = ?;
+-- Q2. Avance del escrutinio por mesa en un municipio
+SELECT "stationId", MAX("sequence") AS "lastBatch",
+       MAX("scrutinyDate") AS "lastUpdate"
+FROM electoral_system."records"
+WHERE "processId" = 'GE-2026-29N'
+  AND "provinceId" = 46
+  AND "municipalityId" = 46017
+GROUP BY "stationId";
+
+-- Q3. Votos de una candidatura por municipio en una provincia
+SELECT "municipalityId", SUM("votes") AS "totalVotes"
+FROM electoral_system."resultsByCandidacy"
+WHERE "processId" = 'GE-2026-29N'
+  AND "candidacyId" = 9b433a1f-00a5-5051-8a4b-4b628ce85376
+  AND "provinceId" = 46
+GROUP BY "municipalityId";
+
+-- Q4. Actas recibidas pero aun no computadas
+SELECT "stationId", "status", "receptionDate", "documentHash", "version"
+FROM electoral_system."electoralMinutes"
+WHERE "processId" = 'GE-2026-29N'
+  AND "provinceId" = 21
+  AND "municipalityId" = 21050
+  AND "status" = 'RECEIVED'
+ALLOW FILTERING;
+
+-- Q5. Incidencias registradas tras las 21:00 en un municipio
+SELECT "stationId", "description", "date", "status"
+FROM electoral_system."incidents"
+WHERE "processId" = 'GE-2026-29N'
+  AND "provinceId" = 46
+  AND "municipalityId" = 46250
+  AND "date" >= '2026-11-29 21:00:00+0000'
+ALLOW FILTERING;
+
+-- Q6. Auditoria de todos los resultados por partido
+SELECT "candidacyId", SUM("votes") AS "totalVotes", COUNT(*) AS "stations"
+FROM electoral_system."resultsByCandidacy"
+WHERE "processId" = 'GE-2026-29N'
+GROUP BY "candidacyId"
+ALLOW FILTERING;
 \end{lstlisting}
+
+\noindent Además, \texttt{audit-results.sh} cruza las cuatro tablas de
+agregados y comprueba que el total de votos de cada partido coincide en todas
+ellas.
 
 \subsubsection{Consideraciones}
 \begin{itemize}[noitemsep]
   \item Los resultados provisionales transmitidos por la Administración no
         deben confundirse con el escrutinio oficial de las juntas.
-  \item El campo \texttt{hash\_documento} permite verificar la integridad del
+  \item Los votos en blanco y los nulos no son partidos: se modelan como
+        pseudo-candidaturas (\texttt{BLANK} y \texttt{NULL}) para que entren
+        en el mismo flujo de records y resultados sin romper el esquema.
+  \item El campo \texttt{votes} de un record es acumulado: al llegar un nuevo
+        lote de 100 votos se le suman los votos ya procesados de esa
+        candidatura. El total final se obtiene del record con mayor
+        \texttt{sequence} y se materializa en las tablas \texttt{resultsBy*}.
+  \item El campo \texttt{documentHash} permite verificar la integridad del
         documento digitalizado, pero no demuestra por sí solo la autenticidad
         del acta original.
   \item La consolidación de agregados debe ser un proceso controlado, no una
@@ -1348,16 +1566,29 @@ hablen directamente con los tres motores. Sus funciones son:
 
 \subsection{Identificadores compartidos}
 Para evitar duplicidades se adoptan identificadores comunes:
-\texttt{proceso\_id}, \texttt{provincia\_id}, \texttt{municipio\_id},
-\texttt{mesa\_id}, \texttt{persona\_ref}, \texttt{candidatura\_id} y
-\texttt{designacion\_id}. Cada motor es dueño de una parte del dato y los
+\texttt{processId}, \texttt{provinceId}, \texttt{municipalityId},
+\texttt{stationId}, \texttt{personId}, \texttt{candidacyId} y
+\texttt{assignmentId}. Cada motor es dueño de una parte del dato y los
 demás guardan solo la referencia necesaria.
+
+Dos identificadores merecen especial atención porque su unicidad depende del
+proceso electoral:
+\begin{itemize}[noitemsep]
+  \item \texttt{stationId} no es el código de mesa: es la composición
+        \texttt{processId} $+$ \texttt{municipalityId} $+$ \texttt{sectionCode}
+        $+$ \texttt{stationCode}. Así una mesa de una convocatoria no se
+        confunde con la misma mesa de otra.
+  \item \texttt{candidacyId} identifica la candidatura de un partido en un
+        proceso concreto. El mismo partido en otra convocatoria es otra
+        candidatura, y las pseudo-candidaturas \texttt{BLANK} y \texttt{NULL}
+        también reciben su identificador.
+\end{itemize}
 
 \subsection{Auditoría y trazabilidad}
 Toda operación sensible debe quedar registrada con fecha, actor, versión y
-resultado. En Cassandra se versionan actas y resultados; en MongoDB se
-conservan semilla y hashes del sorteo; en Neo4j se mantiene la evolución de
-las designaciones mediante estados.
+resultado. En Cassandra se conservan los records incrementales y las actas
+versionadas; en MongoDB se conservan semilla y hashes del sorteo; en Neo4j se
+mantiene la evolución de las designaciones mediante estados.
 
 \subsection{Seguridad y protección de datos}
 \begin{itemize}[noitemsep]
@@ -1376,11 +1607,15 @@ propuesta.
 \begin{longtable}{|L{0.13\textwidth}|L{0.14\textwidth}|L{0.34\textwidth}|L{0.27\textwidth}|}
 \caption{Despliegue de los componentes.}\label{tab:despliegue}\\ \hline
 \textbf{Sistema} & \textbf{Nodos} & \textbf{Configuración} & \textbf{Observaciones} \\ \hline
+\endfirsthead
+\hline
+\textbf{Sistema} & \textbf{Nodos} & \textbf{Configuración} & \textbf{Observaciones} \\ \hline
 \endhead
-Cassandra & 3 máquinas virtuales & \texttt{NetworkTopologyStrategy},
-RF = 3, un \texttt{datacenter1} & Tolerancia a un nodo caído. \\ \hline
-MongoDB & 3 máquinas virtuales & Replica set
-\texttt{rsElectoral} & Necesario para transacciones y failover. \\ \hline
+Cassandra & 6 nodos & \texttt{NetworkTopologyStrategy},
+RF = 6, un \texttt{datacenter1} & Tolerancia a dos nodos caídos. \\ \hline
+MongoDB & 6 nodos & Replica set
+\texttt{rsElectoral} & 5 nodos con voto + 1 oculto y retrasado; tolera dos
+caídas. \\ \hline
 Neo4j & 1 máquina virtual & Neo4j Community o Enterprise &
 Suficiente para el grafo del proyecto. \\ \hline
 Servicios & 1 máquina virtual & API y utilidades de carga & Puede
@@ -1397,6 +1632,9 @@ credenciales de laboratorio (sin incluir contraseñas reales en el documento).}
 
 \begin{longtable}{|L{0.10\textwidth}|L{0.42\textwidth}|L{0.40\textwidth}|}
 \caption{Pruebas y criterios de aceptación.}\label{tab:pruebas}\\ \hline
+\textbf{ID} & \textbf{Prueba} & \textbf{Criterio de aceptación} \\ \hline
+\endfirsthead
+\hline
 \textbf{ID} & \textbf{Prueba} & \textbf{Criterio de aceptación} \\ \hline
 \endhead
 P-01 & Reproducibilidad del sorteo con la misma semilla & Mismo resultado y

@@ -130,23 +130,9 @@ package "Scrutiny Module (Cassandra)" {
   class Record {
     +recordId: UUID
     +scrutinyDate: DateTime
-    +receptionDate: DateTime
-    +documentHash: String
-    +version: Integer
-  }
-
-  class StationResult {
-    +resultId: UUID
-    +validVotes: Long
-    +blankVotes: Long
-    +nullVotes: Long
-    +voters: Long
-    +census: Long
-  }
-
-  class CandidacyResult {
-    +candidacyResultId: UUID
+    +totalVotes: Long
     +votes: Long
+    +sequence: Integer
   }
 
   class Incident {
@@ -156,10 +142,27 @@ package "Scrutiny Module (Cassandra)" {
     +status: String
   }
 
+  class ElectoralMinute {
+    +minuteId: UUID
+    +scrutinyDate: DateTime
+    +receptionDate: DateTime
+    +status: String
+    +documentHash: String
+    +version: Integer
+  }
+
   class Candidacy {
     +candidacyId: UUID
     +name: String
     +acronym: String
+    +processId: String
+    +type: CandidacyType
+  }
+
+  enum CandidacyType {
+    PARTY
+    BLANK
+    NULL
   }
 }
 
@@ -177,17 +180,20 @@ Municipality "1" -down-> "*" ElectoralSection : CONTAINS
 
 Person "*" -up-> "1" ElectoralSection : REGISTERED_IN
 
-ElectoralSection "1" -down-> "3" PollingStation : CONTAINS
+ElectoralSection "1" -down-> "1..3" PollingStation : CONTAINS
 
 ' ==========================================
 ' SCRUTINY MODULE RELATIONSHIPS
 ' ==========================================
 
-PollingStation "1" -- "*" Record : HAS_RECORD
-Record "1" -- "1" StationResult : CONTAINS
-StationResult "1" -- "*" CandidacyResult : INCLUDES
-Candidacy "1" -- "*" CandidacyResult : OBTAINS
+ElectionProcess "1" -- "*" Candidacy : HAS_CANDIDACY
 
+PollingStation "1" -- "*" Record : HAS_RECORD
+Candidacy "1" -- "*" Record : RECEIVES_VOTES
+
+Candidacy .[norank].> CandidacyType : TYPE
+
+PollingStation "1" -- "*" ElectoralMinute : HAS_MINUTE
 PollingStation "1" -- "*" Incident : HAS_INCIDENT
 
 ' ==========================================
@@ -198,5 +204,12 @@ ElectionProcess -[hidden]down- Municipality
 ElectoralSection -[hidden]down- Person
 PollingStation -[hidden]down- Draw
 PollingStation -[hidden]down- Record
+
+legend bottom
+  **Identidad por proceso electoral**
+  sectionId = processId + municipalityId + sectionCode
+  stationId = sectionId + stationCode
+  Candidacy (PARTY / BLANK / NULL) pertenece a un unico ElectionProcess.
+end legend
 
 @enduml

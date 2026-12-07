@@ -310,10 +310,10 @@ INPUT /usr/share/texmf-dist/fonts/tfm/public/cm/cmex10.tfm
 INPUT /usr/share/texmf-dist/fonts/tfm/public/cm/cmr10.tfm
 INPUT /usr/share/texmf-dist/fonts/tfm/public/cm/cmr8.tfm
 INPUT /usr/share/texmf-dist/fonts/tfm/public/cm/cmr6.tfm
-OUTPUT _build/proyecto_nosql_Yassin_Pellicer.toc
-INPUT /home/yassin/.texlive/texmf-var/luatex-cache/generic/fonts/otl/lmroman9-regular.luc
 OUTPUT /home/yassin/.texlive/texmf-var/luatex-cache/generic/names/luaotfload-lookup-cache.lua
 OUTPUT /home/yassin/.texlive/texmf-var/luatex-cache/generic/names/luaotfload-lookup-cache.luc
+OUTPUT _build/proyecto_nosql_Yassin_Pellicer.toc
+INPUT /home/yassin/.texlive/texmf-var/luatex-cache/generic/fonts/otl/lmroman9-regular.luc
 INPUT /home/yassin/.texlive/texmf-var/luatex-cache/generic/fonts/otl/lmroman10-italic.luc
 INPUT ./resources/uml.png
 INPUT ./resources/uml.png
@@ -325,6 +325,8 @@ INPUT ./resources/infrastructure.png
 INPUT ./resources/infrastructure.png
 INPUT ./resources/mongodb.png
 INPUT ./resources/mongodb.png
+OUTPUT /home/yassin/.texlive/texmf-var/luatex-cache/generic/names/luaotfload-lookup-cache.lua
+OUTPUT /home/yassin/.texlive/texmf-var/luatex-cache/generic/names/luaotfload-lookup-cache.luc
 INPUT /home/yassin/.texlive/texmf-var/luatex-cache/generic/fonts/otl/lmroman7-regular.luc
 INPUT /home/yassin/.texlive/texmf-var/luatex-cache/generic/fonts/otl/lmroman5-regular.luc
 INPUT /usr/share/texmf-dist/fonts/tfm/public/cm/cmmi10.tfm

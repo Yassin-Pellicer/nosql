@@ -1,0 +1,52 @@
+{
+  "processId": "GE-2026-29N",
+  "electionDate": "2026-11-29",
+  "turnout": {
+    "mean": 0.795,
+    "std": 0.03
+  },
+  "parties": [
+    {
+      "acronym": "PP",
+      "name": "Partido Popular",
+      "type": "PARTY",
+      "share": 0.33
+    },
+    {
+      "acronym": "PSOE",
+      "name": "Partido Socialista Obrero Español",
+      "type": "PARTY",
+      "share": 0.29
+    },
+    {
+      "acronym": "VOX",
+      "name": "Vox",
+      "type": "PARTY",
+      "share": 0.16
+    },
+    {
+      "acronym": "PODEMOS",
+      "name": "Podemos",
+      "type": "PARTY",
+      "share": 0.05
+    },
+    {
+      "acronym": "FA",
+      "name": "Frente Amplio",
+      "type": "PARTY",
+      "share": 0.05
+    },
+    {
+      "acronym": "BLANK",
+      "name": "En blanco",
+      "type": "BLANK",
+      "share": 0.02
+    },
+    {
+      "acronym": "NULL",
+      "name": "Nulos",
+      "type": "NULL",
+      "share": 0.01
+    }
+  ]
+}

@@ -30,6 +30,9 @@ Phases:
                   file and sync them to MongoDB "persons".
   2. DRAW       : for EACH polling station, deterministically select its
                   9 members (seed + hashes) and record one Draw per station.
+                  The stations of a section share a disjoint pool, so nobody
+                  is assigned to two tables. The generator creates 1, 2 or 3
+                  stations per section depending on its eligible population.
   3. ASSIGNMENTS: assign roles per station (president / members, titular /
                   substitute) and store them in "assignments".
   4. NOTIFICATIONS: create one notification per assignment.
@@ -186,6 +189,12 @@ def phase2_draw(neo_driver, db, eligible, provinces=None):
     the eligible people of its section (seed + hashes) and record one Draw
     per station in the "draws" collection.
 
+    The stations of the same section share a single pool without replacement:
+    a person is never selected for two tables. The station generator creates
+    only as many stations as the section's eligible population can fill
+    (1 station below 18 eligible people, 2 below 27, 3 otherwise), so no
+    fallback outside the section is ever needed.
+
     `provinces` restricts the stations to those provinces (None = all).
     """
     provinces = _normalize_provinces(provinces)
@@ -217,41 +226,65 @@ def phase2_draw(neo_driver, db, eligible, provinces=None):
     for e in eligible:
         by_section.setdefault(e["sectionId"], []).append(e)
 
+    # Group stations by section (stations already come ordered by stationId).
+    stations_by_section = {}
+    for station in stations:
+        stations_by_section.setdefault(station["sectionId"], []).append(station)
+
+    # Disjoint allocation per section: the stations of a section consume a
+    # single pool without replacement, so a person is never assigned to two
+    # tables. The station generator guarantees enough eligible people per
+    # section (1, 2 or 3 stations depending on its eligible population).
     draw_docs = []
     results = []  # [{drawId, stationId, selected}]
     empty = 0
 
-    for station in stations:
-        pool = by_section.get(station["sectionId"], [])
-        if not pool:
-            empty += 1
-            continue
-
-        ordered_ids = sorted(e["personId"] for e in pool)
-        population_hash = sha256("|".join(ordered_ids))
-
-        rng = random.Random(_seed_for(station["stationId"]))
-        k = min(N_PER_STATION, len(pool))  # 9 per station (or fewer)
-        selected = rng.sample(pool, k)  # seeded sampling without replacement
-        result_hash = sha256("|".join(p["personId"] for p in selected))
-
-        draw_id = str(uuid.uuid4())
-        draw_docs.append(
-            {
-                "drawId": draw_id,
-                "processId": PROCESS_ID,
-                "stationId": station["stationId"],
-                "executionDate": datetime.now(timezone.utc),
-                "algorithm": "random.Random(seed) + sample without replacement",
-                "seed": _seed_for(station["stationId"]),
-                "populationHash": population_hash,
-                "resultHash": result_hash,
-                "status": "EXECUTED",
-            }
+    for section_id in sorted(stations_by_section):
+        section_stations = sorted(
+            stations_by_section[section_id], key=lambda s: s["stationId"]
         )
-        results.append(
-            {"drawId": draw_id, "stationId": station["stationId"], "selected": selected}
-        )
+        pool = by_section.get(section_id, [])
+        used_in_section = set()
+
+        for station in section_stations:
+            available = [e for e in pool if e["personId"] not in used_in_section]
+            if not available:
+                empty += 1
+                continue
+
+            rng = random.Random(_seed_for(station["stationId"]))
+            k = min(N_PER_STATION, len(available))
+            selected = rng.sample(available, k)
+            used_in_section.update(p["personId"] for p in selected)
+
+            ordered_ids = sorted(e["personId"] for e in pool)
+            population_hash = sha256("|".join(ordered_ids))
+            result_hash = sha256("|".join(p["personId"] for p in selected))
+
+            draw_id = str(uuid.uuid4())
+            draw_docs.append(
+                {
+                    "drawId": draw_id,
+                    "processId": PROCESS_ID,
+                    "stationId": station["stationId"],
+                    "executionDate": datetime.now(timezone.utc),
+                    "algorithm": (
+                        "random.Random(seed) + sample without replacement "
+                        "across the section's stations"
+                    ),
+                    "seed": _seed_for(station["stationId"]),
+                    "populationHash": population_hash,
+                    "resultHash": result_hash,
+                    "status": "EXECUTED",
+                }
+            )
+            results.append(
+                {
+                    "drawId": draw_id,
+                    "stationId": station["stationId"],
+                    "selected": selected,
+                }
+            )
 
     if draw_docs:
         db.draws.insert_many(draw_docs)

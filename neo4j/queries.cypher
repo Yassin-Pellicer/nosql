@@ -17,7 +17,7 @@ RETURN s.sectionId AS section,
 ORDER BY section;
 
 // 3. List people belonging to an Electoral Section (by ID)
-MATCH (p:Person)-[:REGISTERED_IN]->(s:ElectoralSection { sectionId: '460170031' })
+MATCH (p:Person)-[:REGISTERED_IN]->(s:ElectoralSection { sectionId: 'GE-2026-29N460170031' })
 RETURN s.sectionId AS section,
   p.personId AS personId,
   p.name AS name,

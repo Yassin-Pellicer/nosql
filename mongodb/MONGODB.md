@@ -80,7 +80,11 @@ python3 draw.py
    en `eligibles.json` y los sincroniza en MongoDB `persons`.
 2. **Draw (por mesa)**: para **cada** mesa (polling station) elige a sus 9
    miembros entre los elegibles de su sección, de forma determinista
-   (seed + hashes) y escribe un `draws` por mesa.
+   (seed + hashes) y escribe un `draws` por mesa. Las mesas de una misma
+   sección comparten un pool disjunto, así que **ninguna persona se designa en
+   dos mesas**. La generación de Neo4j crea 1, 2 o 3 mesas por sección según su
+   población elegible (menos de 18 → 1; menos de 27 → 2; si no, 3), de modo que
+   siempre hay gente suficiente en la propia sección.
 3. **Assignments**: asigna 9 cargos por mesa (3 titulares + 6 suplentes) y
    escribe `assignments`.
 4. **Notifications**: escribe una por assignment en `notifications`.

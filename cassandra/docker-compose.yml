@@ -1,0 +1,95 @@
+# ============================================================
+# Cassandra - clúster de 6 nodos (red bridge propia)
+#  - cass1..cass6: 6 nodos peer-to-peer, seeds cass1 y cass2
+#  - keyspace sistema_electoral con NetworkTopologyStrategy RF=6
+#  - CQL publicado en localhost:9042..9047 (cass1..cass6)
+#  - Sin autenticación (entorno de laboratorio)
+# ============================================================
+
+x-cassandra-common: &cassandra-common
+  image: cassandra:4.1
+  networks:
+    - cassnet
+  environment:
+    CASSANDRA_CLUSTER_NAME: ElectoralCluster
+    CASSANDRA_DC: datacenter1
+    CASSANDRA_RACK: rack1
+    CASSANDRA_ENDPOINT_SNITCH: GossipingPropertyFileSnitch
+    CASSANDRA_SEEDS: cass1,cass2
+    CASSANDRA_NUM_TOKENS: "16"
+    MAX_HEAP_SIZE: 512M
+    HEAP_NEWSIZE: 128M
+  healthcheck:
+    test: ["CMD-SHELL", "cqlsh -e 'SELECT release_version FROM system.local' >/dev/null 2>&1"]
+    interval: 20s
+    timeout: 10s
+    retries: 30
+    start_period: 90s
+  restart: unless-stopped
+
+services:
+  cass1:
+    <<: *cassandra-common
+    container_name: cass1
+    hostname: cass1
+    ports:
+      - "9042:9042"
+    volumes:
+      - cass1_data:/var/lib/cassandra
+
+  cass2:
+    <<: *cassandra-common
+    container_name: cass2
+    hostname: cass2
+    ports:
+      - "9043:9042"
+    volumes:
+      - cass2_data:/var/lib/cassandra
+
+  cass3:
+    <<: *cassandra-common
+    container_name: cass3
+    hostname: cass3
+    ports:
+      - "9044:9042"
+    volumes:
+      - cass3_data:/var/lib/cassandra
+
+  cass4:
+    <<: *cassandra-common
+    container_name: cass4
+    hostname: cass4
+    ports:
+      - "9045:9042"
+    volumes:
+      - cass4_data:/var/lib/cassandra
+
+  cass5:
+    <<: *cassandra-common
+    container_name: cass5
+    hostname: cass5
+    ports:
+      - "9046:9042"
+    volumes:
+      - cass5_data:/var/lib/cassandra
+
+  cass6:
+    <<: *cassandra-common
+    container_name: cass6
+    hostname: cass6
+    ports:
+      - "9047:9042"
+    volumes:
+      - cass6_data:/var/lib/cassandra
+
+networks:
+  cassnet:
+    driver: bridge
+
+volumes:
+  cass1_data:
+  cass2_data:
+  cass3_data:
+  cass4_data:
+  cass5_data:
+  cass6_data:

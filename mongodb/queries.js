@@ -1,7 +1,7 @@
 const d = db.getSiblingDB("draw_module");
 
 const STATION =
-  (d.draws.findOne({}, { stationId: 1 }) || {}).stationId || "460170001PS1";
+  (d.draws.findOne({}, { stationId: 1 }) || {}).stationId || "GE-2026-29N460170001PS1";
 const PROCESS =
   (d.draws.findOne({}, { processId: 1 }) || {}).processId || "GE-2026-29N";
 

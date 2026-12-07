@@ -2636,27 +2636,22 @@ MATCH (m:Municipality)
 MERGE (m)-[:PARTICIPATES_IN]->(election);
 
 // 2.5. ELECTORAL SECTIONS (1 per 1000 inhabitants, ceil)
-WITH 1000 AS peoplePerSection
+// sectionId embeds processId so that the same physical section/station in
+// different election processes does not collide.
+MATCH (election:ElectionProcess { processId: 'GE-2026-29N' })
+WITH 1000 AS peoplePerSection, election.processId AS processId
 MATCH (m:Municipality)
-WITH m, peoplePerSection,
+WITH m, processId, peoplePerSection,
   toInteger(ceil(round(m.population / 100.0) / toFloat(peoplePerSection))) AS sectionCount
 UNWIND range(1, sectionCount) AS i
-WITH m, right('0000' + toString(i), 4) AS sectionCode
-WITH m, sectionCode, m.municipalityId + sectionCode AS sectionId
+WITH m, processId, right('0000' + toString(i), 4) AS sectionCode
+WITH m, processId, sectionCode,
+  processId + m.municipalityId + sectionCode AS sectionId
 MERGE (section:ElectoralSection { sectionId: sectionId })
   SET section.code = sectionCode
 MERGE (m)-[:CONTAINS]->(section);
 
-// 2.6. POLLING STATIONS (3 per Electoral Section)
-MATCH (section:ElectoralSection)
-UNWIND ['PS1', 'PS2', 'PS3'] AS stationCode
-WITH section, stationCode,
-  section.sectionId + stationCode AS stationId
-MERGE (station:PollingStation { stationId: stationId })
-  SET station.code = stationCode
-MERGE (section)-[:CONTAINS]->(station);
-
-// 2.7. PEOPLE (real population has been scaled down (by 2 orders of magnitude), split across the 3 sections)
+// 2.6. PEOPLE (real population has been scaled down (by 2 orders of magnitude), split across the sections)
 MATCH (m:Municipality)-[:CONTAINS]->(s:ElectoralSection)
 WITH m, s ORDER BY s.sectionId
 WITH m, collect(s) AS sections, toInteger(round(m.population / 100.0)) AS total
@@ -2715,10 +2710,30 @@ CREATE (p:Person {
 })
 CREATE (p)-[:REGISTERED_IN]->(s);
 
+// 2.7. POLLING STATIONS (1 to 3 per Electoral Section, depending on the
+// eligible population: fewer than 18 -> 1, fewer than 27 -> 2, else 3).
+// This guarantees that each section always has enough eligible people to
+// fill every one of its tables with 9 distinct members.
+MATCH (s:ElectoralSection)
+OPTIONAL MATCH (s)<-[:REGISTERED_IN]-(p:Person)
+  WHERE p.age >= 18
+WITH s, count(p) AS eligible
+WITH s, eligible,
+  CASE
+    WHEN eligible < 18 THEN 1
+    WHEN eligible < 27 THEN 2
+    ELSE 3
+  END AS stationCount
+UNWIND range(1, stationCount) AS i
+WITH s, 'PS' + toString(i) AS stationCode
+MERGE (station:PollingStation { stationId: s.sectionId + stationCode })
+  SET station.code = stationCode
+MERGE (s)-[:CONTAINS]->(station);
+
 // ------------------------------------------------------------
 // 3. Easter Egg! (Cameo del autor)
 // ------------------------------------------------------------
-MATCH (s:ElectoralSection { sectionId: '460170001' })
+MATCH (s:ElectoralSection { sectionId: 'GE-2026-29N460170001' })
 MERGE (p:Person { name: 'Yassin', surname1: 'Pellicer', surname2: 'Lamla' })
   ON CREATE SET p.personId = randomUUID(),
   p.age = 23
