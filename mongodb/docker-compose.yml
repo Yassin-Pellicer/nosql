@@ -1,0 +1,101 @@
+# ============================================================
+# MongoDB - Replica set "rsElectoral" (6 nodos) para el sorteo
+#  - mongo1..mongo5: nodos con datos y voto (mongo1 primario preferido)
+#  - mongo6: oculto, priority 0 y retrasado 1h (aislamiento de lecturas)
+#  - SIN autenticacion (entorno de laboratorio)
+#  - network_mode: host -> cada nodo escucha en un puerto localhost
+#    distinto (27017..27022), accesible directamente desde el host.
+# ============================================================
+
+services:
+  mongo1:
+    image: mongo:7.0
+    container_name: mongo1
+    network_mode: host
+    command: ["mongod", "--replSet", "rsElectoral", "--port", "27017", "--bind_ip", "127.0.0.1"]
+    volumes:
+      - mongo1_data:/data/db
+    healthcheck:
+      test: ["CMD-SHELL", "mongosh --port 27017 --quiet --eval 'db.adminCommand(\"ping\").ok' | grep -q 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+    restart: unless-stopped
+
+  mongo2:
+    image: mongo:7.0
+    container_name: mongo2
+    network_mode: host
+    command: ["mongod", "--replSet", "rsElectoral", "--port", "27018", "--bind_ip", "127.0.0.1"]
+    volumes:
+      - mongo2_data:/data/db
+    healthcheck:
+      test: ["CMD-SHELL", "mongosh --port 27018 --quiet --eval 'db.adminCommand(\"ping\").ok' | grep -q 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+    restart: unless-stopped
+
+  mongo3:
+    image: mongo:7.0
+    container_name: mongo3
+    network_mode: host
+    command: ["mongod", "--replSet", "rsElectoral", "--port", "27019", "--bind_ip", "127.0.0.1"]
+    volumes:
+      - mongo3_data:/data/db
+    healthcheck:
+      test: ["CMD-SHELL", "mongosh --port 27019 --quiet --eval 'db.adminCommand(\"ping\").ok' | grep -q 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+    restart: unless-stopped
+
+  mongo4:
+    image: mongo:7.0
+    container_name: mongo4
+    network_mode: host
+    command: ["mongod", "--replSet", "rsElectoral", "--port", "27020", "--bind_ip", "127.0.0.1"]
+    volumes:
+      - mongo4_data:/data/db
+    healthcheck:
+      test: ["CMD-SHELL", "mongosh --port 27020 --quiet --eval 'db.adminCommand(\"ping\").ok' | grep -q 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+    restart: unless-stopped
+
+  mongo5:
+    image: mongo:7.0
+    container_name: mongo5
+    network_mode: host
+    command: ["mongod", "--replSet", "rsElectoral", "--port", "27021", "--bind_ip", "127.0.0.1"]
+    volumes:
+      - mongo5_data:/data/db
+    healthcheck:
+      test: ["CMD-SHELL", "mongosh --port 27021 --quiet --eval 'db.adminCommand(\"ping\").ok' | grep -q 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+    restart: unless-stopped
+
+  mongo6:
+    image: mongo:7.0
+    container_name: mongo6
+    network_mode: host
+    command: ["mongod", "--replSet", "rsElectoral", "--port", "27022", "--bind_ip", "127.0.0.1"]
+    volumes:
+      - mongo6_data:/data/db
+    healthcheck:
+      test: ["CMD-SHELL", "mongosh --port 27022 --quiet --eval 'db.adminCommand(\"ping\").ok' | grep -q 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+    restart: unless-stopped
+
+volumes:
+  mongo1_data:
+  mongo2_data:
+  mongo3_data:
+  mongo4_data:
+  mongo5_data:
+  mongo6_data:

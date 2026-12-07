@@ -1,0 +1,14 @@
+{
+  "latex-workshop.latex.outDir": "%DIR%/_build",
+  "latex-workshop.latex.recipe.default": "latexmk (lualatex)",
+  "latex-workshop.latex.autoBuild.run": "onSave",
+  "latex-workshop.view.pdf.viewer": "tab",
+  "latex-workshop.latex.autoClean.run": "never",
+  "search.exclude": {
+    "**/_build": true
+  },
+  "files.watcherExclude": {
+    "**/_build/**": true,
+    "**/*.synctex.gz": true
+  }
+}

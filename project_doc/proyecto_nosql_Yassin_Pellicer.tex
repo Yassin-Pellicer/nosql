@@ -1,0 +1,1518 @@
+% !TeX program = lualatex
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[a4paper, margin=2cm]{geometry}
+\usepackage{fancyhdr}
+\fancypagestyle{plain}{
+  \fancyhf{}
+  \fancyfoot[C]{\footnotesize NoSQL \textperiodcentered\ MFP IA \& Big Data Analytics}
+  \fancyfoot[R]{\footnotesize\thepage}
+  \renewcommand{\headrulewidth}{0pt}
+  \renewcommand{\footrulewidth}{0.4pt}
+}
+\pagestyle{plain}
+
+\usepackage[table]{xcolor}
+\usepackage{graphicx}
+\graphicspath{{resources/}{./}}
+\usepackage{array}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{multirow}
+\usepackage{enumitem}
+\usepackage{xurl}
+\usepackage{url}
+\usepackage{listings}
+\usepackage{fontspec}
+\usepackage{hyperref}
+
+\usepackage{tikz}
+\usetikzlibrary{positioning, arrows.meta, shapes.geometric}
+\usepackage{xcolor}
+
+\IfFontExistsTF{Ubuntu Mono}{
+  \setmonofont{Ubuntu Mono}
+}{
+  \setmonofont{DejaVu Sans Mono}[Scale=MatchLowercase]
+}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=black,
+  urlcolor=blue,
+  pdftitle={Sistema electoral con bases de datos NoSQL (provisional)},
+  pdfauthor={Yassin Pellicer Lamla}
+}
+
+\setlength{\emergencystretch}{2em}
+\setcounter{tocdepth}{3}
+
+\lstdefinestyle{codigo}{
+  basicstyle=\ttfamily\small,
+  keywordstyle=\color{blue},
+  commentstyle=\color{gray},
+  stringstyle=\color{purple},
+  breaklines=true,
+  columns=fixed,
+  keepspaces=true,
+  showstringspaces=false,
+  frame=single,
+  framerule=0.3pt,
+  rulecolor=\color{gray!45}
+}
+\lstset{style=codigo}
+
+% Columnas de tabla alineadas a la izquierda (evita underfull boxes)
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+
+% Legibilidad de tablas
+\renewcommand{\arraystretch}{1.25}
+\setlength{\tabcolsep}{5pt}
+
+% Marcador de contenido provisional
+\newcommand{\pendiente}[1]{\textcolor{red!70!black}{\textbf{[PENDIENTE: #1]}}}
+
+\title{\Huge
+Diseño de un sistema electoral\\
+con bases de datos NoSQL\\[0.7\baselineskip]
+\large Memoria del proyecto de NoSQL}
+\author{Yassin Pellicer Lamla}
+\renewcommand{\contentsname}{Índice}
+\renewcommand{\tablename}{Tabla}
+\renewcommand{\figurename}{Figura}
+
+\begin{document}
+
+\begin{titlepage}
+\centering
+\vspace*{0.8cm}
+{\Huge\bfseries Diseño de un sistema electoral\\[0.25\baselineskip]
+con bases de datos NoSQL\par}
+\vspace{0.5cm}
+{\large Memoria del proyecto de NoSQL\par}
+\vspace{0.9cm}
+
+\includegraphics[width=0.86\textwidth]{cover.png}
+
+\vfill
+
+{\large Yassin Pellicer Lamla\par}
+\vspace{0.5cm}
+{\small
+Asignatura: NoSQL --- MFP Inteligencia Artificial \& Big Data Analytics\\
+Docente: Ana León Palacio\\
+Curso: 2026/2027\par}
+\vspace*{0.8cm}
+\end{titlepage}
+
+\newpage
+\tableofcontents
+\newpage
+
+% =====================================================================
+\section{Introducción y motivación}
+% =====================================================================
+
+Hace poco (en concreto, hace menos de tres días desde que se escribe este
+párrafo) se llevaron a cabo las decimoséptimas Elecciones Generales desde la
+Transición.
+
+Durante este periodo que tantas dudas suscita, seguro que alguien se pregunta 
+desde el aspecto más técnico de este acontecimiento cómo es que los diferentes
+organismos, ayuntamientos, colegios e instituciones se coordinan para
+conseguir registrar el voto de millones de españoles en un solo día.
+
+¿Cómo se elige por sorteo a los vocales, suplentes y presidentes de mesa? ¿Cómo
+se subdividen las mesas y las secciones electorales entre los municipios para
+asegurar un reparto de la población equitativo? ¿Qué mecanismos permiten
+escrutar los votos de los electores censados con tanta rapidez y mantener un
+seguimiento de los datos en tiempo real?
+
+Todos estos datos se guardan en bases de datos y ordenadores remotos
+gestionados por los organismos del gobierno, que en anticipación a unas nuevas
+elecciones ponen a punto sus máquinas para operar sin contratiempos. Es un hecho 
+confirmado y documentado que la infraestructura electoral española
+se apoya mayoritariamente en sistemas gestores de bases de datos relacionales
+(RDBMS). Sin ir más lejos, el Instituto Nacional de Estadística (INE) 
+gestiona el censo electoral sobre bases de datos corporativas.
+No es una elección casual: el modelo relacional aporta transacciones ACID,
+integridad referencial y un ecosistema
+profesional muy amplio, requisitos difíciles de ceder en un proceso con
+consecuencias legales.
+
+Sin embargo, resulta interesante comprobar cómo un sistema de este calibre
+puede plantearse también desde el paradigma NoSQL. 
+
+El proceso electoral reúne
+características que tensionan los esquemas relacionales tradicionales: 
+\begin{itemize}[noitemsep]
+\item Picos de
+escritura muy elevados durante la noche electoral, recepción geográficamente
+distribuida de actas, documentos semiestructurados y heterogéneos
+\item Una jerarquía territorial muy conectada (provincia,
+municipio, sección y mesa)
+\item Sorteos con atributos variables.
+\end{itemize}
+Modelar todo ello en un único esquema relacional conduce con frecuencia a decenas de tablas
+y cuellos de botella en los momentos críticos, ya que operaciones propias de esquemas relacionales
+como los \texttt{JOIN} entre tablas son computacionalmente costosos.
+
+Por ello, este proyecto plantea el mismo dominio electoral como un ejercicio de
+arquitectura multiparadigma: en lugar de elegir un único motor, se
+reparte la responsabilidad entre tres tecnologías NoSQL, cada una orientada a
+la operación que mejor resuelve. La comparación con los sitemas actuales 
+pretende analizar qué aportaría cada paradigma si se aplicara a una
+parte concreta del proceso. En concreto, el sistema propuesto se organiza en
+torno a tres piezas:
+
+\begin{itemize}[noitemsep]
+  \item \textbf{Apache Cassandra}: almacenamiento distribuido de actas,
+        resultados y agregados del recuento y del escrutinio.
+  \item \textbf{Neo4j}: representación y recorrido de las relaciones entre
+        ciudadanos, instituciones, municipios, secciones, mesas y personas
+        designadas.
+  \item \textbf{MongoDB}: gestión documental del censo de personas y
+        ejecución del sorteo que designa presidentes, vocales y suplentes.
+\end{itemize}
+
+Cada motor asume así una responsabilidad distinta y complementaria: Cassandra
+se especializa en el volumen y la disponibilidad del escrutinio, Neo4j en las
+consultas de dependencias y composición de mesas, y MongoDB en la flexibilidad
+documental y la atomicidad del sorteo. El reto no es eliminar SQL, sino
+delimitar con rigor qué parte del problema se beneficia de cada modelo y
+justificar técnicamente esa decisión.
+
+% =====================================================================
+\section{Análisis de la solución}
+\label{sec:sistema}
+% =====================================================================
+
+\subsection{Visión general}
+El sistema adopta una arquitectura de \textbf{persistencia políglota} formada
+por tres motores NoSQL, desplegados en dos clústeres de $n$ nodos (uno para
+Cassandra y otro para MongoDB) y una instancia de Neo4j. Cada motor es el
+sistema de registro de una única responsabilidad:
+
+\begin{itemize}[noitemsep]
+  \item \textbf{Neo4j} conserva la información \emph{estática y centralizada}
+        de las entidades que participan en la votación y sus relaciones.
+  \item \textbf{MongoDB} gestiona el \emph{sorteo}, su \emph{auditoría} y las
+        \emph{asignaciones} de miembros de mesa.
+  \item \textbf{Cassandra} gestiona el \emph{escrutinio}: recepción, registro y
+        agregación de actas y resultados.
+\end{itemize}
+
+Los tres comparten identificadores comunes (proceso, provincia, municipio,
+sección, mesa y persona) para relacionar sus datos sin duplicar información
+Sobre este backend se apoya una capa de servicios y las aplicaciones de
+gestión, que quedan fuera del alcance de este análisis.
+
+\subsection{Actores y fuentes de información}
+Los actores son los organismos y personas que intervienen en el proceso
+electoral; las fuentes son los datos que el backend recibe de ellos. 
+
+La ciudadanía es un actor porque su voto es la razón de que el sistema exista. Los ayuntamientos,
+las juntas y las mesas son las que validan, recuentan y permiten la gestión de esos votos.
+La Administración electoral, por otro lado supervisa el proceso, audita los resultados y 
+genera el sorteo.\newline
+
+\begin{longtable}{|L{0.24\textwidth}|L{0.68\textwidth}|}
+\caption{Actores y fuentes de información.}\label{tab:actores}\\ \hline
+\textbf{Actor o fuente} & \textbf{Información que aporta o consume} \\ \hline
+\endhead
+Ciudadanía & Inscripción censal (alimenta MongoDB); elegibilidad derivada en
+Neo4j. \\ \hline
+Ayuntamientos & Estructura territorial: municipios, secciones y mesas
+(Neo4j). \\ \hline
+Juntas electorales & Validación de designaciones y del escrutinio oficial. \\ \hline
+Mesas electorales & Actas y resultados de la mesa (Cassandra). \\ \hline
+Administración electoral & Consolida resultados y supervisa el proceso;
+consume agregados e informes. \\ \hline
+
+\end{longtable}
+
+\subsection{Flujo del proceso electoral}
+
+El proceso electoral se estructura en siete etapas consecutivas,
+distribuidas entre las tres bases de datos del sistema:
+Neo4j, MongoDB y Cassandra. La siguiente figura representa
+el flujo general de ejecución y las responsabilidades de cada
+componente.
+
+\begin{center}
+\begin{tikzpicture}[
+    stage/.style={
+        rectangle,
+        rounded corners=4pt,
+        minimum width=3.5cm,
+        minimum height=1.7cm,
+        text width=3.2cm,
+        align=center,
+        draw=#1!70!black,
+        fill=#1!12,
+        thick,
+        font=\small
+    },
+    arrow/.style={
+        -{Stealth[length=2mm]},
+        thick,
+        gray
+    }
+]
+
+% Row 1
+\node[stage=blue] (s1) {
+    \textbf{01}\\
+    Infraestructura\\
+    \textcolor{blue!75!black}{\textbf{Neo4j}}
+};
+
+\node[stage=blue, right=0.6cm of s1] (s2) {
+    \textbf{02}\\
+    Elegibilidad\\
+    \textcolor{blue!75!black}{\textbf{Neo4j}}
+};
+
+\node[stage=orange, right=0.6cm of s2] (s3) {
+    \textbf{03}\\
+    Sorteo\\
+    \textcolor{orange!75!black}{\textbf{MongoDB}}
+};
+
+% Row 2
+\node[stage=orange, below=0.8cm of s1] (s4) {
+    \textbf{04}\\
+    Mesas\\
+    \textcolor{orange!75!black}{\textbf{MongoDB}}
+};
+
+\node[stage=green, right=0.6cm of s4] (s5) {
+    \textbf{05}\\
+    Escrutinio\\
+    \textcolor{green!50!black}{\textbf{Cassandra}}
+};
+
+\node[stage=green, right=0.6cm of s5] (s6) {
+    \textbf{06}\\
+    Consolidación\\
+    \textcolor{green!50!black}{\textbf{Cassandra}}
+};
+
+% Row 3
+\node[stage=purple, below=0.8cm of s5] (s7) {
+    \textbf{07}\\
+    Difusión\\
+    \textcolor{purple!75!black}{\textbf{Paneles}}
+};
+
+% Arrows: row 1
+\draw[arrow] (s1.east) -- (s2.west);
+\draw[arrow] (s2.east) -- (s3.west);
+
+% Transition to row 2
+\draw[arrow] (s3.south) -- ++(0,-0.4) -| (s4.north);
+
+% Arrows: row 2
+\draw[arrow] (s4.east) -- (s5.west);
+\draw[arrow] (s5.east) -- (s6.west);
+
+% Transition to row 3
+\draw[arrow] (s6.south) -- (s7.north);
+
+\end{tikzpicture}
+\end{center}
+
+\subsection{Requisitos funcionales}
+El alcance de este análisis se limita al \textbf{backend de bases de datos},
+desplegado en un clúster de \textbf{$n$ nodos} para Apache Cassandra, otro
+clúster de \textbf{$n$ nodos} para MongoDB y una instancia de Neo4j. A
+continuación se detallan los requisitos funcionales de cada motor.
+
+\vspace{0.4cm}
+\textbf{Neo4j: información estática y centralizada}
+\begin{longtable}{|L{0.10\textwidth}|L{0.82\textwidth}|}
+\caption{Requisitos funcionales de Neo4j.}\label{tab:rf-neo4j}\\ \hline
+\textbf{ID} & \textbf{Requisito} \\ \hline
+\endhead
+RF-01 & Almacenar las entidades estáticas y centralizadas que participan en la
+votación (institución, proceso, provincia, municipio, sección y mesa) y sus
+relaciones, como fuente única de la estructura territorial y de mesas. \\ \hline
+RF-02 & Consultar la estructura del territorio: mesas de un municipio,
+secciones de una provincia y dependencias
+institución--municipio--sección--mesa. \\ \hline
+
+\end{longtable}
+
+\textbf{MongoDB: sorteo, auditoría y asignaciones}
+\begin{longtable}{|L{0.10\textwidth}|L{0.82\textwidth}|}
+\caption{Requisitos funcionales de MongoDB.}\label{tab:rf-mongodb}\\ \hline
+\textbf{ID} & \textbf{Requisito} \\ \hline
+\endhead
+RF-03 & Ejecutar el sorteo de presidente, vocales y suplentes de forma
+reproducible, registrando semilla y hashes. \\ \hline
+RF-04 & Registrar las asignaciones resultantes del sorteo (cargo, tipo titular
+o suplente y orden) de forma atómica. \\ \hline
+RF-05 & Auditar el sorteo y las asignaciones: algoritmo, fecha, actor, hash de
+la población y hash del resultado. \\ \hline
+
+\end{longtable}
+
+\textbf{Cassandra: escrutinio}
+\begin{longtable}{|L{0.10\textwidth}|L{0.82\textwidth}|}
+\caption{Requisitos funcionales de Cassandra.}\label{tab:rf-cassandra}\\ \hline
+\textbf{ID} & \textbf{Requisito} \\ \hline
+\endhead
+RF-06 & Registrar las actas y los resultados por mesa y candidatura que remite
+cada mesa tras el escrutinio. \\ \hline
+RF-07 & Consolidar los resultados por municipio, provincia y circunscripción y
+servir los agregados para los paneles. \\ \hline
+
+\end{longtable}
+\newpage
+\subsection{Requisitos no funcionales}
+\begin{longtable}{|L{0.10\textwidth}|L{0.17\textwidth}|L{0.65\textwidth}|}
+\caption{Requisitos no funcionales del backend de datos.}\label{tab:rnf}\\ \hline
+\textbf{ID} & \textbf{Motor} & \textbf{Requisito} \\ \hline
+\endhead
+RNF-01 & Cassandra & Escalabilidad horizontal de las escrituras del escrutinio
+entre los $n$ nodos. \\ \hline
+RNF-02 & MongoDB & El clúster de $n$ nodos sostiene la carga del sorteo y
+tolera la caída de nodos. \\ \hline
+RNF-03 & Cassandra & Rendimiento estable durante la noche electoral, con
+particionado por territorio. \\ \hline
+RNF-04 & Neo4j & Baja latencia de lectura sobre datos estáticos mediante
+índices por identificador. \\ \hline
+RNF-05 & Neo4j & Privacidad: solo seudónimos, sin datos personales ni
+afinidades políticas. \\ \hline
+RNF-06 & Cassandra / MongoDB & Copias de seguridad y recuperación ante
+desastres. \\ \hline
+
+\end{longtable}
+
+% =====================================================================
+\section{Diseño conceptual y planificación}
+\label{sec:conceptual}
+% =====================================================================
+
+\subsection{Modelo de dominio}
+El dominio se organiza en tres bloques que coinciden con los tres motores del backend: el dominio
+electoral (Neo4j), el módulo de sorteos (MongoDB) y el módulo de escrutinio
+(Cassandra). Se presenta una tabla por módulo, con sus entidades, atributos y
+relaciones.
+
+\subsubsection{Dominio electoral (Neo4j)}
+Contiene las entidades estáticas y centralizadas que participan en la votación y
+que constituyen la estructura territorial del proceso.
+
+\begin{longtable}{|L{0.22\textwidth}|L{0.66\textwidth}|}
+\caption{Entidades del dominio electoral.}\label{tab:dominio-electoral}\\ \hline
+\textbf{Entidad} & \textbf{Atributos principales} \\ \hline
+\endhead
+\texttt{Institution} & \texttt{institutionId}, \texttt{name}, \texttt{type}. \\ \hline
+\texttt{ElectionProcess} & \texttt{processId}, \texttt{name}, \texttt{type},
+\texttt{date}, \texttt{dateCall}, \texttt{status}. \\ \hline
+\texttt{Province} & \texttt{provinceId}, \texttt{name}. \\ \hline
+\texttt{Municipality} & \texttt{municipalityId}, \texttt{name},
+\texttt{population}. \\ \hline
+\texttt{ElectoralSection} & \texttt{sectionId}, \texttt{code}. \\ \hline
+\texttt{PollingStation} & \texttt{stationId}, \texttt{code}. \\ \hline
+\texttt{Person} & \texttt{personId} (UUID), \texttt{name}, \texttt{surname1},
+\texttt{surname2}, \texttt{age}. \\ \hline
+
+\end{longtable}
+
+\begin{longtable}{|L{0.32\textwidth}|L{0.60\textwidth}|}
+\caption{Relaciones del dominio electoral.}\label{tab:rel-dominio-electoral}\\ \hline
+\textbf{Relación} & \textbf{Multiplicidad y significado} \\ \hline
+\endhead
+Institution -- ElectionProcess (ORGANIZES) & $1 \to *$: una institución
+organiza varios procesos electorales. \\ \hline
+ElectionProcess -- Municipality (PARTICIPATES\_IN) & $* \leftrightarrow *$: un
+proceso afecta a varios municipios, que participan en cada proceso. \\ \hline
+Municipality -- Province (BELONGS\_TO) & $* \to 1$: cada municipio pertenece
+a una provincia. \\ \hline
+Municipality -- ElectoralSection (CONTAINS) & $1 \to *$: un municipio contiene
+varias secciones. \\ \hline
+Person -- ElectoralSection (REGISTERED\_IN) & $* \to 1$: cada persona está
+inscrita en una sección. \\ \hline
+ElectoralSection -- PollingStation (CONTAINS) & $1 \to 3$: cada sección
+contiene tres mesas. \\ \hline
+
+\end{longtable}
+
+\subsubsection{Módulo de sorteos (MongoDB)}
+Contiene las entidades del sorteo, su auditoría y las asignaciones de miembros
+de mesa.
+
+\begin{longtable}{|L{0.22\textwidth}|L{0.66\textwidth}|}
+\caption{Entidades del módulo de sorteos.}\label{tab:dominio-sorteos}\\ \hline
+\textbf{Entidad} & \textbf{Atributos principales} \\ \hline
+\endhead
+\texttt{Draw} & \texttt{drawId} (UUID), \texttt{executionDate},
+\texttt{algorithm}, \texttt{populationHash}, \texttt{resultHash},
+\texttt{status}. \\ \hline
+\texttt{Assignment} & \texttt{assignmentId} (UUID), \texttt{personId},
+\texttt{stationId}, \texttt{drawId}, \texttt{role}, \texttt{type},
+\texttt{order}, \texttt{status}. \\ \hline
+\texttt{Notification} & \texttt{notificationId} (UUID), \texttt{sendDate},
+\texttt{status}. \\ \hline
+\texttt{Excuse} & \texttt{excuseId} (UUID), \texttt{reason},
+\texttt{requestDate}, \texttt{status}. \\ \hline
+
+\end{longtable}
+
+\begin{longtable}{|L{0.32\textwidth}|L{0.60\textwidth}|}
+\caption{Relaciones del módulo de sorteos.}\label{tab:rel-dominio-sorteos}\\ \hline
+\textbf{Relación} & \textbf{Multiplicidad y significado} \\ \hline
+\endhead
+ElectionProcess -- Draw (RUNS) & $1 \to *$: un proceso ejecuta varios
+sorteos. \\ \hline
+Draw -- Assignment (GENERATES) & $1 \to *$: un sorteo genera asignaciones. \\ \hline
+Person -- Assignment (RECEIVES) & $1 \to *$: una persona recibe
+asignaciones. \\ \hline
+PollingStation -- Assignment (CORRESPONDS\_TO) & $1 \to *$: una mesa recibe
+asignaciones. \\ \hline
+Assignment -- Notification (HAS\_NOTIFICATION) & $1 \to 0..*$: cada asignación
+tiene notificaciones. \\ \hline
+Assignment -- Excuse (HAS\_EXCUSE) & $1 \to 0..*$: cada asignación puede tener
+excusas. \\ \hline
+
+\end{longtable}
+
+Los atributos \texttt{role} y \texttt{type} toman sus valores de dos
+enumeraciones:
+
+\begin{itemize}[noitemsep]
+  \item \texttt{StationRole}: \texttt{PRESIDENT}, \texttt{MEMBER\_1},
+        \texttt{MEMBER\_2}.
+  \item \texttt{AssignmentType}: \texttt{PRIMARY}, \texttt{SUBSTITUTE}.
+\end{itemize}
+
+\subsubsection{Módulo de escrutinio (Cassandra)}
+Contiene las entidades del registro de actas y resultados del escrutinio.
+
+\begin{longtable}{|L{0.22\textwidth}|L{0.66\textwidth}|}
+\caption{Entidades del módulo de escrutinio.}\label{tab:dominio-escrutinio}\\ \hline
+\textbf{Entidad} & \textbf{Atributos principales} \\ \hline
+\endhead
+\texttt{Record} & \texttt{recordId} (UUID), \texttt{scrutinyDate},
+\texttt{receptionDate}, \texttt{documentHash}, \texttt{version}. \\ \hline
+\texttt{StationResult} & \texttt{resultId} (UUID), \texttt{validVotes},
+\texttt{blankVotes}, \texttt{nullVotes}, \texttt{voters}, \texttt{census}. \\ \hline
+\texttt{Candidacy} & \texttt{candidacyId} (UUID), \texttt{name},
+\texttt{acronym}. \\ \hline
+\texttt{CandidacyResult} & \texttt{candidacyResultId} (UUID), \texttt{votes}. \\ \hline
+\texttt{Incident} & \texttt{incidentId} (UUID), \texttt{description},
+\texttt{date}, \texttt{status}. \\ \hline
+
+\end{longtable}
+
+\begin{longtable}{|L{0.32\textwidth}|L{0.60\textwidth}|}
+\caption{Relaciones del módulo de escrutinio.}\label{tab:rel-dominio-escrutinio}\\ \hline
+\textbf{Relación} & \textbf{Multiplicidad y significado} \\ \hline
+\endhead
+PollingStation -- Record (HAS\_RECORD) & $1 \to *$: una mesa tiene varios
+registros de acta. \\ \hline
+Record -- StationResult (CONTAINS) & $1 \to 1$: cada acta contiene un
+resultado de mesa. \\ \hline
+StationResult -- CandidacyResult (INCLUDES) & $1 \to *$: un resultado incluye
+los votos de cada candidatura. \\ \hline
+Candidacy -- CandidacyResult (OBTAINS) & $1 \to *$: una candidatura obtiene
+resultados en varias mesas. \\ \hline
+PollingStation -- Incident (HAS\_INCIDENT) & $1 \to *$: una mesa puede
+registrar incidencias. \\ \hline
+
+\end{longtable}
+\newpage
+\subsection{Diagrama de clases UML}
+El diagrama agrupa las clases en los
+tres módulos del sistema: dominio electoral (Neo4j), módulo de sorteos
+(MongoDB) y módulo de escrutinio (Cassandra).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth,height=0.736\textheight,keepaspectratio]{uml.png}
+\caption{Diagrama de clases UML del sistema electoral.}
+\label{fig:clases}
+\end{figure}
+
+\newpage
+\subsection{Criterios para el reparto entre motores}
+La división no es arbitraria: cada motor se elige por la forma de los datos y
+por el patrón de acceso dominante.
+
+\begin{longtable}{|L{0.18\textwidth}|L{0.30\textwidth}|L{0.44\textwidth}|}
+\caption{Criterios para el reparto entre motores NoSQL.}\label{tab:reparto}\\ \hline
+\textbf{Motor} & \textbf{Tipo de dato y acceso} & \textbf{Motivo de elección} \\ \hline
+\endhead
+Cassandra & Escrituras masivas y consultas por partición & Alto volumen de
+actas y resultados, disponibilidad y escalado horizontal; el recuento tolera
+consistencia eventual. \\ \hline
+Neo4j & Entidades muy conectadas y recorridos & Consultas de dependencias y
+composición de mesas sin cadenas de \texttt{JOIN}; el grafo expresa el
+dominio de forma natural. \\ \hline
+MongoDB & Documentos flexibles y operaciones transaccionales & Personas y
+sorteos con atributos variables; transacciones multi-documento para designar
+una mesa de forma atómica. \\ \hline
+
+\end{longtable}
+
+% =====================================================================
+\section{Implementación de la solución}
+\label{sec:implementacion}
+% =====================================================================
+
+\subsection{Supuesto de datos y ejemplo}
+\label{sec:supuesto}
+
+Para probar el sistema de forma realista sin manejar los millones de registros
+del censo real, se ha definido un \textbf{supuesto de datos} acotado pero
+representativo del dominio. El ejemplo concreto es una convocatoria de
+\textbf{Elecciones Generales} (\texttt{GE-2026-29N}, ``29N General
+Elections''), convocada el 5 de octubre de 2026 y celebrada el 29 de noviembre
+de 2026, organizada por la institución \texttt{Spain} (el Gobierno). Sobre
+este proceso se aplican las siguientes restricciones de escala:
+
+\begin{itemize}[noitemsep]
+  \item Se modelan las \textbf{52 provincias} españolas, incluidas las
+        ciudades autónomas de Ceuta y Melilla.
+  \item De cada provincia se conservan únicamente los \textbf{10 municipios
+        más poblados}, lo que da un total de 502 municipios.
+  \item La población de cada municipio se reduce \textbf{dos órdenes de
+        magnitud} (se divide entre 100) para acotar el número de personas
+        generadas.
+  \item Se crea una \textbf{sección electoral por cada 1\,000 habitantes},
+        redondeando por exceso.
+  \item Cada sección contiene \textbf{3 mesas electorales}.
+  \item Las \textbf{personas} se generan de forma sintética: la población
+        reducida de cada municipio se reparte entre sus secciones con pesos
+        aleatorios, y a cada persona se le asignan nombre, apellidos y edad
+        según una distribución por tramos.
+\end{itemize}
+
+Este supuesto conserva la jerarquía y las proporciones del dominio real
+(provincia--municipio--sección--mesa, con personas inscritas en secciones) con
+un volumen manejable para el entorno de laboratorio.
+
+% ---------------------------------------------------------------------
+\subsection{Neo4j: relaciones jerárquicas entre las entidades del proceso}
+\label{sec:neo4j}
+% ---------------------------------------------------------------------
+
+\subsubsection{Responsabilidad y justificación}
+Neo4j representa las relaciones administrativas del proceso: qué municipio
+contiene una mesa, qué sección pertenece a qué municipio, qué institución
+supervisa un ámbito y qué personas se convocan al voto en cada sección. Frente
+a una base relacional, el grafo evita cadenas largas de \texttt{JOIN} y
+permite recorrer dependencias de forma natural.
+
+\subsubsection{Infraestructura de servicio}
+El grafo se ejecuta sobre un \textbf{equipo único, no distribuido}: una única
+instancia de \textbf{Neo4j Community Edition 5.26} (imagen \texttt{neo4j:5})
+desplegada como contenedor Docker. No se levanta un clúster causal como se
+haría en producción, porque la edición Community solo admite una base de datos
+por instancia, suficiente para el alcance del proyecto. La configuración es la
+siguiente:
+
+\begin{lstlisting}
+docker run -d --name neo4j \
+  --restart unless-stopped \
+  -p 7474:7474 -p 7687:7687 \
+  -e NEO4J_AUTH=none \
+  -e NEO4J_initial_dbms_default__database=elections \
+  -v neo4j_data:/data \
+  neo4j:5
+\end{lstlisting}
+
+\begin{itemize}[noitemsep]
+  \item \textbf{Base de datos}: \texttt{elections} (única base de la
+        instancia, creada en el primer arranque).
+  \item \textbf{Autenticación}: desactivada (\texttt{NEO4J\_AUTH=none}) para
+        simplificar el laboratorio; en un entorno real debería habilitarse.
+  \item \textbf{Puertos}: 7474 (navegador HTTP) y 7687 (protocolo Bolt).
+  \item \textbf{Persistencia}: volumen con nombre \texttt{neo4j\_data}, de
+        modo que los datos sobreviven al reinicio o a la recreación del
+        contenedor.
+\end{itemize}
+
+El acceso se realiza desde el navegador (\texttt{http://localhost:7474}), por
+Bolt (\texttt{bolt://localhost:7687}) o desde la CLI con
+\texttt{docker exec -it neo4j cypher-shell -d elections}.
+
+\subsubsection{Diseño lógico}
+El diseño lógico es equivalente al diagrama de clases de la
+figura~\ref{fig:clases}, adaptado al modelo de etiquetas (nodos) y relaciones
+de Neo4j: cada clase del dominio electoral se convierte en una etiqueta de
+nodo y cada asociación en una relación dirigida, tal como muestra la
+figura~\ref{fig:neo4j-uml}.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth,height=0.47\textheight,keepaspectratio]{neo4j.png}
+\caption{Diagrama lógico del grafo Neo4j: etiquetas (nodos) y relaciones del
+dominio electoral.}
+\label{fig:neo4j-uml}
+\end{figure}
+
+La tabla~\ref{tab:neo4j-etiquetas} resume el mapeo entre clases y etiquetas.
+Cada etiqueta declara una restricción de unicidad sobre su identificador, que
+en Neo4j cumple el papel de clave primaria y permite las búsquedas indexadas.
+
+\begin{longtable}{|L{0.28\textwidth}|L{0.26\textwidth}|L{0.38\textwidth}|}
+\caption{Etiquetas (nodos) y claves del grafo Neo4j.}\label{tab:neo4j-etiquetas}\\ \hline
+\textbf{Etiqueta} & \textbf{Clave única} & \textbf{Atributos principales} \\ \hline
+\endhead
+\texttt{Institution} & \texttt{institutionId} & \texttt{name},
+\texttt{type}. \\ \hline
+\texttt{ElectionProcess} & \texttt{processId} & \texttt{name}, \texttt{type},
+\texttt{date}, \texttt{dateCall}, \texttt{status}. \\ \hline
+\texttt{Province} & \texttt{provinceId} & \texttt{name}. \\ \hline
+\texttt{Municipality} & \texttt{municipalityId} & \texttt{name},
+\texttt{population}. \\ \hline
+\texttt{ElectoralSection} & \texttt{sectionId} & \texttt{code}. \\ \hline
+\texttt{PollingStation} & \texttt{stationId} & \texttt{code}. \\ \hline
+\texttt{Person} & \texttt{personId} & \texttt{name}, \texttt{surname1},
+\texttt{surname2}, \texttt{age}. \\ \hline
+\end{longtable}
+
+La tabla~\ref{tab:neo4j-relaciones} recoge las relaciones del grafo, con su
+dirección y significado.
+
+\begin{longtable}{|L{0.46\textwidth}|L{0.46\textwidth}|}
+\caption{Relaciones del grafo Neo4j.}\label{tab:neo4j-relaciones}\\ \hline
+\textbf{Relación (dirección)} & \textbf{Significado} \\ \hline
+\endhead
+\texttt{(Institution)-[:ORGANIZES]->(ElectionProcess)} & La institución
+organiza el proceso. \\ \hline
+\texttt{(Municipality)-[:BELONGS\_TO]->(Province)} & El municipio pertenece a
+una provincia. \\ \hline
+\texttt{(Municipality)-[:PARTICIPATES\_IN]->(ElectionProcess)} & El municipio
+participa en el proceso. \\ \hline
+\texttt{(Municipality)-[:CONTAINS]->(ElectoralSection)} & El municipio
+contiene sus secciones. \\ \hline
+\texttt{(ElectoralSection)-[:CONTAINS]->(PollingStation)} & La sección
+contiene sus mesas. \\ \hline
+\texttt{(Person)-[:REGISTERED\_IN]->(ElectoralSection)} & La persona está
+inscrita en una sección. \\ \hline
+\end{longtable}
+
+Conviene detallar una decisión de modelado: las personas (\texttt{Person}) se
+relacionan con la \textbf{sección electoral} (\texttt{ElectoralSection})
+mediante \texttt{REGISTERED\_IN}, y no directamente con la mesa
+(\texttt{PollingStation}). Con ello se abstrae la complejidad de asignar cada
+votante a una mesa concreta, una operación que en la práctica depende de un
+reparto equitativo de los electores entre las mesas de la sección. Se asume,
+por tanto, que el registro de votantes se asocia a la mesa \emph{a posteriori},
+cuando se efectúa dicho reparto, mientras que el grafo conserva únicamente la
+inscripción a nivel de sección, que es el dato estable y centralizado.
+
+\subsubsection{Creación de la base de datos}
+La base de datos \texttt{elections} se crea de forma implícita en el primer
+arranque del contenedor (por la variable
+\texttt{NEO4J\_initial\_dbms\_default\_database}). El esquema se materializa
+con el script \texttt{setup.cypher}, que primero declara las restricciones de
+unicidad de las siete etiquetas y después crea los nodos y las relaciones:\newpage
+
+\begin{lstlisting}
+CREATE CONSTRAINT institution_id_unique IF NOT EXISTS
+FOR (n:Institution) REQUIRE n.institutionId IS UNIQUE;
+
+CREATE CONSTRAINT election_process_id_unique IF NOT EXISTS
+FOR (n:ElectionProcess) REQUIRE n.processId IS UNIQUE;
+
+CREATE CONSTRAINT municipality_id_unique IF NOT EXISTS
+FOR (n:Municipality) REQUIRE n.municipalityId IS UNIQUE;
+% ... (resto de restricciones de unicidad)
+\end{lstlisting}
+
+El script se ejecuta contra la base de datos desde la CLI del contenedor:
+
+\begin{lstlisting}
+docker exec -i neo4j cypher-shell -d elections --fail-fast < setup.cypher
+\end{lstlisting}
+
+\subsubsection{Carga de datos}
+La carga sigue un enfoque descendente (\emph{top-down}): primero la institución
+y el proceso, después las provincias, los municipios, las secciones, las mesas
+y, por último, las personas.
+
+\begin{itemize}[noitemsep]
+  \item \textbf{Institución y proceso.} Un nodo \texttt{Institution}
+        (\texttt{I001}, ``Spain'') y un nodo \texttt{ElectionProcess}
+        (\texttt{GE-2026-29N}), unidos por \texttt{ORGANIZES}.
+  \item \textbf{Provincias.} Las 50 provincias más las 2 ciudades autónomas (Ceuta y Melilla) se cargan con
+        \texttt{UNWIND} desde una lista, cada una con su código oficial de dos
+        dígitos y su nombre.
+  \item \textbf{Municipios.} Los 10 más poblados de cada provincia (502 en
+        total). El \texttt{municipalityId} empieza por los dos dígitos de la
+        provincia, lo que permite crear la relación \texttt{BELONGS\_TO}
+        calculando la provincia a partir del prefijo del identificador. El
+        atributo \texttt{population} conserva la población real.
+  \item \textbf{Secciones.} Una sección por cada 1\,000 habitantes de la
+        población reducida, redondeando por exceso
+        (\texttt{ceil(round(population/100)/1000)}). El identificador
+        concatena el del municipio con un código de cuatro dígitos.
+  \item \textbf{Mesas.} Tres mesas por sección (\texttt{PS1}, \texttt{PS2} y
+        \texttt{PS3}).
+  \item \textbf{Personas.} La población reducida del municipio se reparte entre
+        sus secciones con pesos aleatorios (entre 0,8 y 1,2) que suman
+        exactamente el total. Cada persona recibe un \texttt{personId} aleatorio
+        (UUID), nombre y apellidos tomados de listas de nombres españoles, y una
+        edad según la distribución: 6--17 (7\,\%), 18--24 (8\,\%), 25--55
+        (55\,\%), 56--70 (18\,\%) y 71--99 (12\,\%).
+\end{itemize}
+
+Como comprobación, el script inserta al final a la persona \texttt{Yassin
+Pellicer Lamla} (el autor), inscrita en la sección \texttt{460170001} del
+municipio de Alzira (Valencia), que sirve además para validar las consultas
+del apartado siguiente.
+
+\subsubsection{Consultas de ejemplo}
+El archivo \texttt{queries.cypher} recoge varias consultas que validan el
+grafo y demuestran los recorridos típicos del dominio. Por ejemplo, la
+siguiente obtiene el número de personas en edad de mesa (18--70 años) por
+municipio:
+
+\begin{lstlisting}
+MATCH (e:ElectionProcess {processId: 'GE-2026-29N'})
+  <-[:PARTICIPATES_IN]-(m:Municipality)
+  -[:CONTAINS]->(:ElectoralSection)<-[:REGISTERED_IN]-(per:Person)
+WHERE per.age >= 18 AND per.age <= 70
+RETURN m.name AS municipality, count(per) AS eligible
+ORDER BY eligible DESC LIMIT 20;
+\end{lstlisting}
+
+Y esta otra localiza a una persona concreta y devuelve el municipio al que
+pertenece su sección:
+
+\begin{lstlisting}
+MATCH (p:Person { name: 'Yassin', surname1: 'Pellicer', surname2: 'Lamla' })
+  -[:REGISTERED_IN]->(s:ElectoralSection)<-[:CONTAINS]-(m:Municipality)
+RETURN p.personId, p.age, s.sectionId, m.name;
+\end{lstlisting}
+
+Además, \texttt{queries.cypher} incluye consultas para listar las secciones de
+un municipio (con sus mesas) y las personas inscritas en una sección concreta.
+
+% =====================================================================
+\subsection{MongoDB: sorteo y designación de miembros de mesa}
+\label{sec:mongodb}
+% =====================================================================
+
+\subsubsection{Responsabilidad y justificación}
+MongoDB gestiona el módulo de sorteos: los sorteos (\texttt{Draw}), las
+designaciones (\texttt{Assignment}), las notificaciones y las excusas. Se elige
+por la flexibilidad del documento para atributos variables y por las
+transacciones multi-documento, necesarias para que una mesa quede designada de
+forma atómica. Además, el sorteo se puede auditar guardando la semilla
+(\texttt{seed}), el hash de la población (\texttt{populationHash}) y el hash del
+resultado (\texttt{resultHash}). La determinación de la elegibilidad (quiénes
+pueden ser sorteados) no se almacena en MongoDB: se resuelve mediante una
+consulta al grafo de Neo4j.
+
+\subsubsection{Infraestructura de servicio}
+A diferencia de Neo4j, MongoDB se despliega como un \emph{replica set}
+\textbf{distribuido de 6 nodos} (\texttt{rsElectoral}): 5 nodos con datos y voto
+más un sexto nodo \textbf{oculto y retrasado} una hora, reservado para lecturas
+de auditoría. Con 6 votantes la mayoría es 4, por lo que el clúster tolera la
+caída de hasta 2 nodos. Al ser un entorno de laboratorio, la autenticación está
+desactivada. Cada nodo es un contenedor Docker con \texttt{network\_mode: host},
+escuchando en un puerto \texttt{localhost} distinto (27017--27022), de modo que
+el host accede directamente a los 6 miembros sin mapear puertos ni editar
+\texttt{/etc/hosts}. La figura~\ref{fig:mongodb-infra} resume la topología del
+clúster y la definición de cada nodo (se replica para los 6) es:
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth,height=0.5\textheight,keepaspectratio]{infrastructure.png}
+\caption{Infraestructura del clúster MongoDB: replica set de 6 nodos
+(\texttt{rsElectoral}).}
+\label{fig:mongodb-infra}
+\end{figure}
+
+\begin{lstlisting}
+mongo1:
+  image: mongo:7.0
+  network_mode: host
+  command: ["mongod", "--replSet", "rsElectoral", "--port", "27017",
+            "--bind_ip", "127.0.0.1"]
+  volumes: [mongo1_data:/data/db]
+  restart: unless-stopped
+\end{lstlisting}
+
+\paragraph{Conexiones de red y replicación.}
+Las escrituras se dirigen siempre al nodo \textbf{primario}, que por su
+\texttt{priority: 3} es \texttt{mongo1} (\texttt{localhost:27017}); si este cae,
+el \emph{failover} promueve a \texttt{mongo2} y, en su defecto, a
+\texttt{mongo3} (ambos con \texttt{priority: 2}). La replicación es
+\emph{pull}: el primario únicamente registra cada operación en su
+\textbf{oplog} y cada secundario lo consulta y aplica por su cuenta, sin que el
+primario empuje los datos; además, un secundario puede encadenarse a otro para
+aliviar la carga del primario. El nodo \texttt{mongo6}, oculto y retrasado una
+hora, sigue el mismo mecanismo, pero nunca puede ser primario.
+
+Desde el punto de vista del cliente, el \emph{driver} abre conexiones de
+control con todos los miembros del replica set para descubrir la topología y
+monitorizar el estado del clúster y el \emph{failover}. Esas conexiones solo
+\textbf{sondean} a los secundarios: no se leen ni se escriben datos a través de
+ellas, ya que las operaciones se enrutan al primario (o a un secundario solo si
+se solicita explícitamente una lectura secundaria). En particular, al estar
+\texttt{mongo6} oculto, el \emph{driver} no lo considera para lecturas y queda
+reservado para consultas de auditoría directas por su puerto. En resumen, el
+acceso a datos se concentra en el primario, pero el \emph{driver} mantiene
+conexiones de control con el resto del clúster.
+
+\subsubsection{Diseño lógico}
+El diseño lógico es equivalente al diagrama de clases de la
+figura~\ref{fig:clases}, adaptado al modelo documental de MongoDB: cada clase
+del módulo de sorteos se convierte en una \textbf{colección} y cada asociación
+en una \textbf{referencia} (identificador del documento relacionado). La
+figura~\ref{fig:mongodb-uml} muestra las colecciones y referencias del módulo
+de sorteos.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth,height=0.55\textheight,keepaspectratio]{mongodb.png}
+\caption{Diagrama lógico del módulo de sorteos (MongoDB): colecciones y
+referencias.}
+\label{fig:mongodb-uml}
+\end{figure}
+
+La tabla~\ref{tab:mongodb-colecciones} resume el mapeo entre clases y
+colecciones, junto con sus campos.
+
+\begin{longtable}{|L{0.22\textwidth}|L{0.26\textwidth}|L{0.44\textwidth}|}
+\caption{Colecciones y campos del módulo de sorteos.}\label{tab:mongodb-colecciones}\\ \hline
+\textbf{Colección} & \textbf{Clase} & \textbf{Campos} \\ \hline
+\endhead
+\texttt{draws} & \texttt{Draw} & \texttt{drawId}, \texttt{processId},
+\texttt{stationId}, \texttt{executionDate}, \texttt{algorithm}, \texttt{seed},
+\texttt{populationHash}, \texttt{resultHash}, \texttt{status}. \\ \hline
+\texttt{assignments} & \texttt{Assignment} & \texttt{assignmentId},
+\texttt{drawId}, \texttt{personId}, \texttt{stationId}, \texttt{role},
+\texttt{type}, \texttt{order}, \texttt{status}. \\ \hline
+\texttt{notifications} & \texttt{Notification} & \texttt{notificationId},
+\texttt{assignmentId}, \texttt{sendDate}, \texttt{status}. \\ \hline
+\texttt{excuses} & \texttt{Excuse} & \texttt{excuseId}, \texttt{assignmentId},
+\texttt{reason}, \texttt{requestDate}, \texttt{status}. \\ \hline
+\texttt{persons} & \texttt{Person} & \texttt{personId}, \texttt{name},
+\texttt{surname1}, \texttt{surname2}, \texttt{age}, \texttt{sectionId}. \\ \hline
+\end{longtable}
+
+Los cargos y tipos toman sus valores de las enumeraciones del UML:
+\texttt{role} $\in$ \{\texttt{PRESIDENT}, \texttt{MEMBER\_1},
+\texttt{MEMBER\_2}\} (\texttt{StationRole}) y \texttt{type} $\in$
+\{\texttt{PRIMARY}, \texttt{SUBSTITUTE}\} (\texttt{AssignmentType}).
+
+La tabla~\ref{tab:mongodb-relaciones} muestra cómo se materializan las
+asociaciones del UML en forma de referencias.
+
+\begin{longtable}{|L{0.46\textwidth}|L{0.46\textwidth}|}
+\caption{Asociaciones del UML y su implementación en MongoDB.}\label{tab:mongodb-relaciones}\\ \hline
+\textbf{Asociación (UML)} & \textbf{Implementación (referencia)} \\ \hline
+\endhead
+\texttt{ElectionProcess --RUNS--> Draw} & \texttt{draws.processId} \\ \hline
+\texttt{Draw --GENERATES--> Assignment} & \texttt{assignments.drawId} \\ \hline
+\texttt{Person --RECEIVES--> Assignment} & \texttt{assignments.personId} \\ \hline
+\texttt{PollingStation --CORRESPONDS\_TO--> Assignment} & \texttt{assignments.stationId} \\ \hline
+\texttt{Assignment --HAS\_NOTIFICATION--> Notification} & \texttt{notifications.assignmentId} \\ \hline
+\texttt{Assignment --HAS\_EXCUSE--> Excuse} & \texttt{excuses.assignmentId} \\ \hline
+\end{longtable}
+
+\subsubsection{Creación de la base de datos}
+La base de datos \texttt{draw\_module} se crea de forma implícita al escribir el
+primer documento. El clúster se levanta con Docker Compose y el replica set se
+inicializa con el script \texttt{init-cluster.sh}:
+
+\begin{lstlisting}
+docker compose up -d    # 6 nodos (mongo1..mongo6)
+./init-cluster.sh       # rs.initiate con los 6 miembros
+\end{lstlisting}
+
+El esquema (colecciones e índices) se crea con \texttt{schema.js}, que declara
+las cinco colecciones y sus índices, entre ellos la unicidad de
+\texttt{drawId} y la restricción \texttt{(drawId, role, type, order)} en
+\texttt{assignments}, que impide cargos duplicados dentro de una mesa:
+
+\begin{lstlisting}
+db.draws.createIndex({ drawId: 1 }, { unique: true });
+db.assignments.createIndex({ drawId: 1, role: 1, type: 1, order: 1 }, { unique: true });
+db.assignments.createIndex({ personId: 1 });
+db.assignments.createIndex({ stationId: 1, status: 1 });
+\end{lstlisting}
+
+\subsubsection{Carga de datos y generación del sorteo \texttt{draw.py}}
+Dado que la carga de datos es inseparable del propio sorteo, se ha plantaedo un script \texttt{draw.py} que
+orquesta el flujo en cinco fases y persiste el resultado de cada una. La
+elegibilidad se lee de Neo4j y el sorteo es determinista: la misma población y
+la misma semilla producen el mismo resultado, lo que permite auditar y
+reproducir el proceso.
+
+\begin{enumerate}[noitemsep]
+  \item \textbf{Elegibles.} Consulta en Neo4j las personas mayores de edad
+        (\texttt{age >= 18}) con su sección —opcionalmente restringida a una o
+        varias provincias— y las sincroniza en \texttt{persons}.
+  \item \textbf{Sorteo.} Para \emph{cada} mesa, selecciona sin reemplazo a 9
+        elegibles de su sección con un generador determinista sembrado
+        (\texttt{random.Random(seed)}), y registra un documento \texttt{Draw}
+        por mesa con \texttt{seed}, \texttt{populationHash} y
+        \texttt{resultHash}.
+  \item \textbf{Designaciones.} Asigna los cargos: 3 titulares
+        (\texttt{PRESIDENT}, \texttt{MEMBER\_1}, \texttt{MEMBER\_2}) y 6
+        suplentes (2 por cargo, tipo \texttt{SUBSTITUTE}), y los guarda en
+        \texttt{assignments}.
+  \item \textbf{Notificaciones.} Genera una notificación por designación y la
+        guarda en \texttt{notifications}.
+  \item \textbf{Excusas.} Registra excusas simuladas para el 5\,\% de los
+        titulares y el 1\,\% de los suplentes en \texttt{excuses} (en el
+        sistema real, una excusa dispara la sustitución por el siguiente
+        suplente).
+\end{enumerate}
+
+Con el supuesto de datos del proyecto, el script genera 2\,019 sorteos (uno por
+mesa) y 18\,171 designaciones (9 por mesa), además de sus notificaciones y
+excusas.
+
+La figura~\ref{fig:draw-py-flujo} resume el flujo completo que sigue
+\texttt{draw.py}. Las cinco fases se ejecutan en orden y cada una persiste su
+resultado antes de pasar a la siguiente: la fase 1 lee de Neo4j y sincroniza el
+censo en MongoDB; las fases 2 a 5 escriben exclusivamente en MongoDB (la fase 2
+vuelve a consultar Neo4j para obtener la lista de mesas).
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+    stage/.style={
+        rectangle,
+        rounded corners=4pt,
+        minimum width=3.5cm,
+        minimum height=1.7cm,
+        text width=3.2cm,
+        align=center,
+        draw=#1!70!black,
+        fill=#1!12,
+        thick,
+        font=\small
+    },
+    arrow/.style={
+        -{Stealth[length=2mm]},
+        thick,
+        gray
+    }
+]
+
+% Row 1
+\node[stage=blue] (p1) {
+    \textbf{01}\\
+    Elegibles\\
+    \textcolor{blue!75!black}{\textbf{Neo4j}} $\rightarrow$
+    \textcolor{orange!75!black}{\textbf{MongoDB}}
+};
+
+\node[stage=orange, right=0.6cm of p1] (p2) {
+    \textbf{02}\\
+    Sorteo\\
+    \textcolor{orange!75!black}{\textbf{MongoDB}}
+};
+
+\node[stage=orange, right=0.6cm of p2] (p3) {
+    \textbf{03}\\
+    Designaciones\\
+    \textcolor{orange!75!black}{\textbf{MongoDB}}
+};
+
+% Row 2
+\node[stage=orange, below=0.8cm of p1] (p4) {
+    \textbf{04}\\
+    Notificaciones\\
+    \textcolor{orange!75!black}{\textbf{MongoDB}}
+};
+
+\node[stage=orange, right=0.6cm of p4] (p5) {
+    \textbf{05}\\
+    Excusas\\
+    \textcolor{orange!75!black}{\textbf{MongoDB}}
+};
+
+% Arrows: row 1
+\draw[arrow] (p1.east) -- (p2.west);
+\draw[arrow] (p2.east) -- (p3.west);
+
+% Transition to row 2
+\draw[arrow] (p3.south) -- ++(0,-0.4) -| (p4.north);
+
+% Arrows: row 2
+\draw[arrow] (p4.east) -- (p5.west);
+
+\end{tikzpicture}
+\caption{Flujo de ejecución de \texttt{draw.py}: cinco fases sobre Neo4j y
+MongoDB.}
+\label{fig:draw-py-flujo}
+\end{figure}
+
+\paragraph{Fase 1: elegibilidad y sincronización del censo.}
+\texttt{main()} abre el driver de Neo4j
+(\texttt{bolt://\allowbreak localhost:\allowbreak 7687}, base de datos
+\texttt{elections}) y el cliente de MongoDB con la cadena de conexión de
+los seis nodos y \texttt{replicaSet=rsElectoral}. A continuación,
+\texttt{phase1\_eligible} ejecuta una consulta Cypher que recorre
+\texttt{Person} $\rightarrow$ \texttt{ElectoralSection} $\rightarrow$
+\texttt{Municipality} $\rightarrow$ \texttt{Province}, filtra las personas con
+\texttt{age >= 18} y, opcionalmente, restringe el resultado a una o varias
+provincias. Devuelve \texttt{personId}, nombre, apellidos, edad y
+\texttt{sectionId}, ordenado por \texttt{personId}. El resultado se guarda en
+\texttt{eligibles.json} y se sincroniza en la colección \texttt{persons}
+mediante \emph{upserts} por \texttt{personId}, de modo que esta fase puede
+repetirse sin duplicar el censo.
+
+\paragraph{Fase 2: sorteo por mesa.}
+\texttt{phase2\_draw} consulta de nuevo Neo4j para obtener todas las mesas
+(\texttt{PollingStation}) con la sección a la que pertenecen. Agrupa los
+elegibles por sección y, para cada mesa con población disponible, calcula el
+\texttt{populationHash} como el SHA-256 de los identificadores ordenados de su
+sección. Después crea un generador determinista sembrado con
+\texttt{"<SEED>:<stationId>"}, donde \texttt{SEED = 20261129}, y selecciona 9
+personas sin reemplazo. Con las personas elegidas calcula el
+\texttt{resultHash} y escribe un documento en \texttt{draws} con
+\texttt{drawId}, \texttt{processId}, \texttt{stationId},
+\texttt{executionDate}, el algoritmo empleado, la semilla, ambos hashes y el
+estado \texttt{EXECUTED}. La misma población y la misma semilla producen
+siempre la misma selección y los mismos hashes, lo que permite auditar y
+reproducir el sorteo. Las mesas sin elegibles se omiten.
+
+\paragraph{Fase 3: designaciones.}
+\texttt{phase3\_assignments} reparte las 9 personas seleccionadas de cada mesa:
+las 3 primeras son titulares (\texttt{PRESIDENT}, \texttt{MEMBER\_1} y
+\texttt{MEMBER\_2}, con \texttt{order} 1 a 3) y las 6 restantes son suplentes
+(dos por cargo, con \texttt{order} 1 y 2). Cada documento de
+\texttt{assignments} incluye \texttt{assignmentId}, \texttt{drawId},
+\texttt{personId}, \texttt{stationId}, \texttt{role}, \texttt{type},
+\texttt{order} y el estado \texttt{PROVISIONAL}. El índice único
+\texttt{(drawId, role, type, order)} impide que una mesa tenga dos personas en
+el mismo cargo y tipo.
+
+\paragraph{Fase 4: notificaciones.}
+\texttt{phase4\_notifications} recorre las designaciones recién creadas y
+genera una notificación por cada una, con \texttt{notificationId},
+\texttt{assignmentId}, \texttt{sendDate} igual al instante de ejecución y
+estado \texttt{SENT}. Así queda una traza por cada persona designada.
+
+\paragraph{Fase 5: excusas.}
+\texttt{phase5\_excuses} separa las designaciones por tipo y simula las
+renuncias: aproximadamente el 5\,\% de los titulares y el 1\,\% de los
+suplentes. El muestreo se hace con un generador independiente
+(\texttt{SEED + 1}) y a cada excusa se le asigna uno de los cuatro motivos
+previstos, la fecha de solicitud y el estado \texttt{PENDING}. De este modo se
+modela el caso en el que un titular renuncia y debe entrar un suplente, sin
+alterar todavía la designación original.
+
+\paragraph{Cierre del flujo.}
+Al terminar las cinco fases, el bloque \texttt{finally} de \texttt{main()}
+cierra el driver de Neo4j y el cliente de MongoDB. Las fases tienen
+dependencias estrictas: \texttt{persons} debe existir antes de sortear,
+\texttt{draws} antes de crear \texttt{assignments}, y estas antes de las
+notificaciones y las excusas. El flujo no se ejecuta dentro de una única
+transacción global, por lo que cada fase inserta su propio lote; para recargar
+los datos desde cero se recrea la base (\texttt{dropDatabase()},
+\texttt{schema.js}) y se vuelve a lanzar el script, evitando así duplicar
+sorteos y designaciones.
+
+\subsubsection{Consultas de ejemplo}
+El archivo \texttt{queries.js} recoge cuatro consultas de ejemplo del módulo de
+sorteos. La tabla~\ref{tab:mongodb-consultas} indica qué devuelve cada una.
+
+\begin{table}[htbp]
+\centering
+\caption{Consultas incluidas en \texttt{queries.js}.}
+\label{tab:mongodb-consultas}
+\begin{tabular}{|c|L{0.74\textwidth}|}
+\hline
+\textbf{\#} & \textbf{Consulta} \\ \hline
+1 & Composición de una mesa: titulares y suplentes con sus nombres. \\ \hline
+2 & Sorteos de un proceso con semilla y hashes de auditoría. \\ \hline
+3 & Excusas pendientes con la persona y la mesa afectadas. \\ \hline
+4 & Excusas agrupadas por tipo o motivo. \\ \hline
+\end{tabular}
+\end{table}
+
+Para ejecutarlas, el clúster debe estar levantado y con los datos cargados. El
+punto de entrada habitual es el script \texttt{run-queries.sh}, que se lanza
+desde el directorio \texttt{mongodb/}:
+
+\begin{lstlisting}
+./run-queries.sh              # ejecuta queries.js
+./run-queries.sh otro.js      # ejecuta otro fichero .js
+\end{lstlisting}
+
+El script comprueba que el contenedor \texttt{mongo1} está en marcha y ejecuta
+\texttt{mongosh} contra el replica set, pasándole el fichero por la entrada
+estándar. Su equivalente manual es:
+
+\begin{lstlisting}
+docker exec -i mongo1 mongosh \
+  "mongodb://localhost:27017,localhost:27018,localhost:27019,\
+localhost:27020,localhost:27021,localhost:27022/draw_module?replicaSet=rsElectoral" \
+  --quiet --file /dev/stdin < queries.js
+\end{lstlisting}
+
+El modificador \texttt{-{}-file /dev/stdin} es necesario: si se redirige el
+fichero con un simple \texttt{<} sin \texttt{--file}, \texttt{mongosh} abre la
+REPL interactiva y evalúa línea a línea, lo que rompe las consultas
+multilínea.
+
+% =====================================================================
+\subsection{Apache Cassandra: recuento y escrutinio}
+\label{sec:cassandra}
+% =====================================================================
+
+\subsubsection{Responsabilidad y justificación}
+Cassandra almacena las actas, los resultados por mesa y los agregados del
+escrutinio. Se elige frente a un SGBD relacional porque el patrón dominante
+son escrituras masivas y concurrentes durante una ventana de tiempo muy
+corta, con necesidad de seguir aceptando datos aunque falle un nodo. El
+modelo wide-column y la replicación por particiones encajan con el recuento
+por mesa, municipio y provincia.
+
+Cassandra \textbf{no} guarda qué ha votado cada persona: solo resultados
+agregados. Tampoco es la fuente de verdad del censo ni de las designaciones;
+para eso están MongoDB y Neo4j.
+
+\subsubsection{Diseño conceptual orientado a la agregación}
+El diseño parte de las consultas, no de las entidades. Las consultas previstas
+son:
+
+\begin{longtable}{|L{0.06\textwidth}|L{0.44\textwidth}|L{0.42\textwidth}|}
+\caption{Consultas previstas y claves de acceso en Cassandra.}\label{tab:consultas-cassandra}\\ \hline
+\textbf{ID} & \textbf{Consulta} & \textbf{Clave de acceso prevista} \\ \hline
+\endhead
+Q1 & Resultados de una mesa & proceso, provincia, municipio, mesa \\ \hline
+Q2 & Resultados de un municipio & proceso, provincia, municipio \\ \hline
+Q3 & Resultados de una provincia & proceso, provincia \\ \hline
+Q4 & Resultados de una candidatura & proceso, candidatura \\ \hline
+Q5 & Estado de recepción de actas & proceso, provincia, municipio \\ \hline
+Q6 & Historial de versiones de un resultado & proceso, mesa, versión \\ \hline
+Q7 & Incidencias de una mesa & proceso, mesa \\ \hline
+
+\end{longtable}
+
+\subsubsection{Diseño lógico}
+El keyspace se define con replicación por centro de datos. Las tablas se
+diseñan para que cada consulta se resuelva con una sola partición.
+
+\begin{longtable}{|L{0.27\textwidth}|L{0.30\textwidth}|L{0.35\textwidth}|}
+\caption{Tablas lógicas de Cassandra.}\label{tab:tablas-cassandra}\\ \hline
+\textbf{Tabla} & \textbf{Clave de partición} & \textbf{Finalidad} \\ \hline
+\endhead
+\texttt{resultados\_por\_mesa} & proceso, provincia, municipio & Resultados de
+cada mesa y candidatura. \\ \hline
+\texttt{resultados\_por\_\allowbreak municipio} & proceso, provincia,
+municipio & Agregado municipal por candidatura. \\ \hline
+\texttt{resultados\_por\_\allowbreak provincia} & proceso, provincia &
+Agregado provincial. \\ \hline
+\texttt{resultados\_por\_\allowbreak candidatura} & proceso, candidatura &
+Totales por candidatura. \\ \hline
+\texttt{actas\_\allowbreak electorales} & proceso, provincia, municipio &
+Actas recibidas y su estado. \\ \hline
+\texttt{estado\_\allowbreak escrutinio} & proceso, provincia, municipio &
+Seguimiento de mesas computadas. \\ \hline
+\texttt{historial\_\allowbreak resultados} & proceso, mesa & Versiones y
+correcciones. \\ \hline
+\texttt{incidencias\_\allowbreak escrutinio} & proceso, mesa & Observaciones e
+incidencias. \\ \hline
+
+\end{longtable}
+
+\subsubsection{CQL de creación}
+\begin{lstlisting}
+CREATE KEYSPACE IF NOT EXISTS sistema_electoral
+WITH replication = {
+    'class': 'NetworkTopologyStrategy',
+    'datacenter1': 3
+};
+
+CREATE TABLE IF NOT EXISTS sistema_electoral.resultados_por_mesa (
+    proceso_id       UUID,
+    provincia_id     INT,
+    municipio_id     INT,
+    mesa_id          UUID,
+    candidatura_id   UUID,
+    votos            INT,
+    votos_blancos    INT,
+    votos_nulos      INT,
+    censo            INT,
+    votantes         INT,
+    fecha_recepcion  TIMESTAMP,
+    version          INT,
+    PRIMARY KEY (
+        (proceso_id, provincia_id, municipio_id),
+        mesa_id,
+        candidatura_id
+    )
+);
+
+CREATE TABLE IF NOT EXISTS sistema_electoral.actas_electorales (
+    proceso_id       UUID,
+    provincia_id     INT,
+    municipio_id     INT,
+    mesa_id          UUID,
+    acta_id          UUID,
+    fecha_escrutinio TIMESTAMP,
+    fecha_recepcion  TIMESTAMP,
+    estado           TEXT,
+    hash_documento   TEXT,
+    version          INT,
+    PRIMARY KEY (
+        (proceso_id, provincia_id, municipio_id),
+        mesa_id,
+        acta_id
+    )
+);
+\end{lstlisting}
+
+\noindent La clave de partición distribuye los datos por proceso, provincia y
+municipio. Hay que vigilar municipios con particiones excesivamente grandes y
+separar, si es necesario, los totales de los registros de actas.
+
+\subsubsection{Creación en el clúster}
+\begin{lstlisting}
+# Comprobar el estado del clúster
+nodetool status
+
+# Abrir cqlsh contra un nodo
+cqlsh <ip-nodo-cassandra> 9042
+
+# Verificar el keyspace
+DESCRIBE KEYSPACE sistema_electoral;
+\end{lstlisting}
+
+\pendiente{Documentar las IPs, los nombres de los nodos y el factor de
+replicación real del clúster de la asignatura.}
+
+\subsubsection{Carga de datos}
+La carga puede hacerse con \texttt{COPY FROM} para volúmenes pequeños o con
+\texttt{cassandra-loader} / scripts para volúmenes mayores.
+
+\begin{lstlisting}
+COPY sistema_electoral.resultados_por_mesa
+FROM 'resultados_por_mesa.csv'
+WITH HEADER = TRUE;
+\end{lstlisting}
+
+\pendiente{Incluir el script de generación de datos sintéticos, el número de
+filas cargadas y el tiempo de carga.}
+
+\subsubsection{Consultas de ejemplo}
+\begin{lstlisting}
+-- Resultados de una mesa concreta
+SELECT candidatura_id, votos
+FROM sistema_electoral.resultados_por_mesa
+WHERE proceso_id = ?
+  AND provincia_id = ?
+  AND municipio_id = ?
+  AND mesa_id = ?;
+
+-- Estado de las actas de un municipio
+SELECT mesa_id, estado, fecha_recepcion
+FROM sistema_electoral.actas_electorales
+WHERE proceso_id = ?
+  AND provincia_id = ?
+  AND municipio_id = ?;
+\end{lstlisting}
+
+\subsubsection{Consideraciones}
+\begin{itemize}[noitemsep]
+  \item Los resultados provisionales transmitidos por la Administración no
+        deben confundirse con el escrutinio oficial de las juntas.
+  \item El campo \texttt{hash\_documento} permite verificar la integridad del
+        documento digitalizado, pero no demuestra por sí solo la autenticidad
+        del acta original.
+  \item La consolidación de agregados debe ser un proceso controlado, no una
+        consulta global improvisada sobre todas las particiones.
+\end{itemize}
+
+% =====================================================================
+\section{Integración, servicios y despliegue}
+% =====================================================================
+
+\subsection{Capa de servicios}
+La capa de servicios actúa como fachada única y evita que las aplicaciones
+hablen directamente con los tres motores. Sus funciones son:
+
+\begin{itemize}[noitemsep]
+  \item Exponer una API de consulta y de operaciones electorales.
+  \item Validar identificadores y coherencia entre sistemas.
+  \item Registrar auditoría de sorteos, actas y correcciones.
+  \item Aplicar autorización y control de acceso.
+  \item Orquestar el intercambio de datos entre MongoDB, Neo4j y Cassandra.
+\end{itemize}
+
+\subsection{Identificadores compartidos}
+Para evitar duplicidades se adoptan identificadores comunes:
+\texttt{proceso\_id}, \texttt{provincia\_id}, \texttt{municipio\_id},
+\texttt{mesa\_id}, \texttt{persona\_ref}, \texttt{candidatura\_id} y
+\texttt{designacion\_id}. Cada motor es dueño de una parte del dato y los
+demás guardan solo la referencia necesaria.
+
+\subsection{Auditoría y trazabilidad}
+Toda operación sensible debe quedar registrada con fecha, actor, versión y
+resultado. En Cassandra se versionan actas y resultados; en MongoDB se
+conservan semilla y hashes del sorteo; en Neo4j se mantiene la evolución de
+las designaciones mediante estados.
+
+\subsection{Seguridad y protección de datos}
+\begin{itemize}[noitemsep]
+  \item Seudonimización de personas en el grafo.
+  \item Separación entre datos personales (MongoDB) y datos agregados
+        (Cassandra).
+  \item Cifrado en tránsito y control de acceso por rol.
+  \item Registro de auditoría y retención limitada de datos personales.
+\end{itemize}
+
+\subsection{Despliegue}
+La implementación de la asignatura exige un clúster de Cassandra, un clúster
+de MongoDB y una máquina virtual con Neo4j. La tabla siguiente resume la
+propuesta.
+
+\begin{longtable}{|L{0.13\textwidth}|L{0.14\textwidth}|L{0.34\textwidth}|L{0.27\textwidth}|}
+\caption{Despliegue de los componentes.}\label{tab:despliegue}\\ \hline
+\textbf{Sistema} & \textbf{Nodos} & \textbf{Configuración} & \textbf{Observaciones} \\ \hline
+\endhead
+Cassandra & 3 máquinas virtuales & \texttt{NetworkTopologyStrategy},
+RF = 3, un \texttt{datacenter1} & Tolerancia a un nodo caído. \\ \hline
+MongoDB & 3 máquinas virtuales & Replica set
+\texttt{rsElectoral} & Necesario para transacciones y failover. \\ \hline
+Neo4j & 1 máquina virtual & Neo4j Community o Enterprise &
+Suficiente para el grafo del proyecto. \\ \hline
+Servicios & 1 máquina virtual & API y utilidades de carga & Puede
+compartir host con Neo4j si hay recursos. \\ \hline
+
+\end{longtable}
+
+\pendiente{Completar con IPs, nombres de máquina, versiones exactas y
+credenciales de laboratorio (sin incluir contraseñas reales en el documento).}
+
+% =====================================================================
+\section{Pruebas y validación}
+% =====================================================================
+
+\begin{longtable}{|L{0.10\textwidth}|L{0.42\textwidth}|L{0.40\textwidth}|}
+\caption{Pruebas y criterios de aceptación.}\label{tab:pruebas}\\ \hline
+\textbf{ID} & \textbf{Prueba} & \textbf{Criterio de aceptación} \\ \hline
+\endhead
+P-01 & Reproducibilidad del sorteo con la misma semilla & Mismo resultado y
+mismos hashes. \\ \hline
+P-02 & Carga masiva de actas en Cassandra & Sin errores y dentro del tiempo
+previsto. \\ \hline
+P-03 & Consulta de mesas por municipio en Neo4j & Resultado correcto en una
+sola consulta. \\ \hline
+P-04 & Detección de acta duplicada & El sistema rechaza o marca el duplicado. \\ \hline
+P-05 & Caída de un nodo de Cassandra & El clúster sigue aceptando escrituras. \\ \hline
+P-06 & Ausencia de datos personales en Neo4j & Ningún nodo contiene DNI,
+nombre o domicilio. \\ \hline
+P-07 & Sustitución por suplente tras una excusa & La designación se actualiza
+y se notifica. \\ \hline
+
+\end{longtable}
+
+\pendiente{Registrar resultados reales de las pruebas y evidencias (capturas,
+logs o tiempos).}
+
+% =====================================================================
+\section{Conclusiones}
+% =====================================================================
+
+\pendiente{Redactar las conclusiones definitivas.}
+
+Como borrador, el proyecto permite comprobar que un mismo dominio electoral
+se beneficia de tres modelos de datos distintos: Cassandra para el volumen y
+la disponibilidad del escrutinio, MongoDB para la flexibilidad y las
+transacciones del sorteo, y Neo4j para las relaciones administrativas. La
+clave está en repartir responsabilidades con criterio y en no duplicar datos
+sin necesidad.
+
+También se ha aprendido que la elección de la tecnología debe justificarse
+por el patrón de acceso y no por moda: cada motor resuelve bien una parte del
+problema y mal las demás. El límite legal del sistema (sistemas auxiliares,
+[4] no sustitutivos) condiciona además el diseño y obliga a separar resultados
+provisionales de escrutinio oficial.
+
+% =====================================================================
+\begin{thebibliography}{9}
+% =====================================================================
+
+\bibitem{cassandra}
+Apache Software Foundation.
+\emph{Apache Cassandra Documentation}.
+\url{https://cassandra.apache.org/doc/latest/}
+
+\bibitem{mongodb}
+MongoDB Inc.
+\emph{MongoDB Manual}.
+\url{https://www.mongodb.com/docs/manual/}
+
+\bibitem{neo4j}
+Neo4j Inc.
+\emph{Neo4j Operations Manual and Cypher Manual}.
+\url{https://neo4j.com/docs/}
+
+\bibitem{loreg}
+Jefatura del Estado.
+\emph{Ley Orgánica 5/1985, de 19 de junio, del Régimen Electoral General
+(LOREG)}.
+\url{https://www.boe.es/buscar/act.php?id=BOE-A-1985-11672}
+
+\bibitem{nosql}
+P. J. Sadalage y M. Fowler.
+\emph{NoSQL Distilled: A Brief Guide to the Emerging World of Polyglot
+Persistence}.
+Addison-Wesley, 2012.
+
+\end{thebibliography}
+
+% =====================================================================
+\newpage
+\appendix
+\section{Anexo sobre utilización de IA generativa}
+% =====================================================================
+
+De acuerdo con las instrucciones de la asignatura, se recoge a continuación la
+reflexión sobre el uso de inteligencia artificial generativa. Este anexo es
+\pendiente{provisional y debe completarse con la experiencia real del equipo}.
+
+\begin{enumerate}
+  \item \textbf{Tecnología utilizada.}
+        \pendiente{Plataforma(s), modelo concreto y versión.}
+
+  \item \textbf{Herramientas y complementos.}
+        \pendiente{Solo chat, agentes, skills, plugins, conectores, etc.}
+
+  \item \textbf{Objetivos para los que se utilizó la IA.}
+        \pendiente{Comprensión, diseño, programación, depuración,
+        documentación, pruebas, comparación de alternativas.}
+
+  \item \textbf{Grado de intervención de la IA.}
+        \pendiente{Qué partes concretas generó, revisó o corrigió.}
+
+  \item \textbf{Influencia sobre las decisiones de diseño.}
+        \pendiente{Especialmente en el modelado de datos y en el reparto entre
+        motores.}
+
+  \item \textbf{Mecanismos de verificación.}
+        \pendiente{Cómo se comprobó que las respuestas eran correctas.}
+
+  \item \textbf{Errores, respuestas incorrectas o alucinaciones.}
+        \pendiente{Qué errores se detectaron y cómo se corrigieron.}
+
+  \item \textbf{Ventajas respecto a no haber utilizado IA.}
+        \pendiente{Comprensión, tiempo, calidad, exploración de alternativas.}
+
+  \item \textbf{Desventajas, riesgos o costes.}
+        \pendiente{Dependencia, errores, pérdida de comprensión, tiempo de
+        revisión.}
+
+  \item \textbf{Conclusión crítica.}
+        \pendiente{En qué tareas se recomienda usar IA, en cuáles no y por
+        qué.}
+\end{enumerate}
+
+\end{document}

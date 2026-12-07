@@ -1,0 +1,47 @@
+@startuml rsElectoral
+title Infraestructura de servicio - MongoDB replica set rsElectoral
+top to bottom direction
+skinparam shadowing false
+skinparam componentStyle rectangle
+
+node "Host (cliente)\nacceso directo a los 6 puertos" as Host
+
+node "Docker con network_mode: host" as Docker {
+
+  frame "Replica set rsElectoral\n6 votos · mayoría 4 · tolera 2 caídas" as RS {
+
+    package "Miembros con datos y voto" as Data {
+      component "Nodo 1\ndatos y voto\npuerto 27017" as N1 #E1F5EE
+      component "Nodo 2\ndatos y voto\npuerto 27018" as N2 #E1F5EE
+      component "Nodo 3\ndatos y voto\npuerto 27019" as N3 #E1F5EE
+      component "Nodo 4\ndatos y voto\npuerto 27020" as N4 #E1F5EE
+      component "Nodo 5\ndatos y voto\npuerto 27021" as N5 #E1F5EE
+    }
+
+    component "Nodo 6 (oculto)\nretrasado 1 h, prioridad 0\npuerto 27022\nlecturas de auditoría" as N6 #FAECE7
+  }
+
+  note as NoteAuth
+    Sin autenticación
+    (solo laboratorio)
+  end note
+
+  note as NoteCont
+    Un contenedor por nodo
+    Puertos 27017–27022
+  end note
+}
+
+Host --> Docker : localhost:27017–27022
+
+N1 -[hidden]right- N2
+N2 -[hidden]right- N3
+N3 -[hidden]right- N4
+N4 -[hidden]right- N5
+
+N3 ..> N6 : replicación\n(retraso 1 h)
+
+NoteAuth -[hidden]right- N6
+N6 -[hidden]right- NoteCont
+
+@enduml

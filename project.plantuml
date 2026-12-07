@@ -1,0 +1,202 @@
+@startuml Elections
+title Class Model - Electoral System
+top to bottom direction
+
+package "Electoral Domain (Neo4j)" {
+
+  class Institution {
+    +institutionId: String
+    +name: String
+    +type: String
+  }
+
+  class ElectionProcess {
+    +processId: String
+    +name: String
+    +type: String
+    +date: Date
+    +dateCall: Date
+    +status: String
+  }
+
+  class Municipality {
+    +municipalityId: String
+    +name: String
+    +population: Integer
+  }
+
+  class Province {
+    +provinceId: String
+    +name: String
+  }
+
+  class ElectoralSection {
+    +sectionId: String
+    +code: String
+  }
+
+  class Person {
+    +personId: UUID
+    +name: String
+    +surname1: String
+    +surname2: String
+    +age: Integer
+  }
+
+  class PollingStation {
+    +stationId: String
+    +code: String
+  }
+}
+
+package "Draw Module (MongoDB)" {
+
+  class Draw {
+    +drawId: UUID
+    +executionDate: DateTime
+    +algorithm: String
+    +populationHash: String
+    +resultHash: String
+    +status: String
+  }
+
+  class Assignment {
+    +assignmentId: UUID
+    +personId: UUID
+    +stationId: String
+    +drawId: UUID
+    +role: StationRole
+    +type: AssignmentType
+    +order: Integer
+    +status: String
+  }
+
+  class Notification {
+    +notificationId: UUID
+    +sendDate: DateTime
+    +status: String
+  }
+
+  class Excuse {
+    +excuseId: UUID
+    +reason: String
+    +requestDate: Date
+    +status: String
+  }
+
+  enum StationRole {
+    PRESIDENT
+    MEMBER_1
+    MEMBER_2
+  }
+
+  enum AssignmentType {
+    PRIMARY
+    SUBSTITUTE
+  }
+}
+
+' ==========================================
+' DRAW MODULE RELATIONSHIPS
+' ==========================================
+
+ElectionProcess "1" -- "*" Draw : RUNS
+
+Draw "1" -down-> "*" Assignment : GENERATES
+
+Person "1" -- "*" Assignment : RECEIVES
+PollingStation "1" -- "*" Assignment : CORRESPONDS_TO
+
+Assignment "1" -down-> "0..*" Notification : HAS_NOTIFICATION
+Assignment "1" -down-> "0..*" Excuse : HAS_EXCUSE
+
+' Enum usage (norank = does not affect layout)
+Assignment .[norank].> StationRole : ROLE
+Assignment .[norank].> AssignmentType : TYPE
+
+' ==========================================
+' VISUAL ORDER CONTROL (DRAW)
+' ==========================================
+
+Notification -[hidden]right- Excuse
+
+' Enums go one level BELOW Notification/Excuse, together on one row
+Notification -[hidden]down- StationRole
+Excuse -[hidden]down- AssignmentType
+StationRole -[hidden]right- AssignmentType
+
+package "Scrutiny Module (Cassandra)" {
+
+  class Record {
+    +recordId: UUID
+    +scrutinyDate: DateTime
+    +receptionDate: DateTime
+    +documentHash: String
+    +version: Integer
+  }
+
+  class StationResult {
+    +resultId: UUID
+    +validVotes: Long
+    +blankVotes: Long
+    +nullVotes: Long
+    +voters: Long
+    +census: Long
+  }
+
+  class CandidacyResult {
+    +candidacyResultId: UUID
+    +votes: Long
+  }
+
+  class Incident {
+    +incidentId: UUID
+    +description: String
+    +date: DateTime
+    +status: String
+  }
+
+  class Candidacy {
+    +candidacyId: UUID
+    +name: String
+    +acronym: String
+  }
+}
+
+' ==========================================
+' ELECTORAL DOMAIN RELATIONSHIPS
+' ==========================================
+
+Institution "1" -down-> "*" ElectionProcess : ORGANIZES
+
+Municipality "*" -up-> "*" ElectionProcess : PARTICIPATES_IN
+
+Municipality "*" -right-> "1" Province : BELONGS_TO
+
+Municipality "1" -down-> "*" ElectoralSection : CONTAINS
+
+Person "*" -up-> "1" ElectoralSection : REGISTERED_IN
+
+ElectoralSection "1" -down-> "3" PollingStation : CONTAINS
+
+' ==========================================
+' SCRUTINY MODULE RELATIONSHIPS
+' ==========================================
+
+PollingStation "1" -- "*" Record : HAS_RECORD
+Record "1" -- "1" StationResult : CONTAINS
+StationResult "1" -- "*" CandidacyResult : INCLUDES
+Candidacy "1" -- "*" CandidacyResult : OBTAINS
+
+PollingStation "1" -- "*" Incident : HAS_INCIDENT
+
+' ==========================================
+' VISUAL ORDER CONTROL
+' ==========================================
+
+ElectionProcess -[hidden]down- Municipality
+ElectoralSection -[hidden]down- Person
+PollingStation -[hidden]down- Draw
+PollingStation -[hidden]down- Record
+
+@enduml

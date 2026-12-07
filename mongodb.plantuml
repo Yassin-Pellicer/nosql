@@ -1,0 +1,26 @@
+@startuml rsElectoral
+top to bottom direction
+
+rectangle "Host" as Host
+
+component "mongo1 :27017\nPRIMARY (priority 3)\nWRITES" as M1 #C0DD97
+component "mongo2 :27018\npriority 2" as M2 #E1F5EE
+component "mongo3 :27019\npriority 2" as M3 #E1F5EE
+component "mongo4 :27020\npriority 1" as M4 #E1F5EE
+component "mongo5 :27021\npriority 1" as M5 #E1F5EE
+component "mongo6 :27022\noculto, priority 0" as M6 #FAECE7
+
+Host --> M1 : WRITES
+
+M1 --> M2
+M1 --> M3
+M1 --> M4
+M1 --> M5
+M1 --> M6 : REPLICATION
+
+M2 -[hidden]right- M3
+M3 -[hidden]right- M4
+M4 -[hidden]right- M5
+M5 -[hidden]right- M6
+
+@enduml

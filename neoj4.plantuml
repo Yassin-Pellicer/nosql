@@ -1,0 +1,79 @@
+@startuml Elections
+
+title Class Model - Electoral System
+
+top to bottom direction
+
+skinparam classAttributeIconSize 0
+skinparam nodesep 40
+
+hide empty methods
+
+class Institution {
+  +institutionId: String
+  +name: String
+  +type: String
+}
+
+class ElectionProcess {
+  +processId: String
+  +name: String
+  +type: String
+  +date: Date
+  +dateCall: Date
+  +status: String
+}
+
+class Municipality {
+  +municipalityId: String
+  +name: String
+  +population: Integer
+}
+
+class Province {
+  +provinceId: String
+  +name: String
+}
+
+class ElectoralSection {
+  +sectionId: String
+  +code: String
+}
+
+class Person {
+  +personId: UUID
+  +name: String
+  +surname1: String
+  +surname2: String
+  +age: Integer
+}
+
+class PollingStation {
+  +stationId: String
+  +code: String
+}
+
+' ==========================================
+' RELATIONSHIPS (top to bottom)
+' ==========================================
+
+Institution "1" -down-> "*" ElectionProcess : ORGANIZES
+
+Municipality "*" -up-> "*" ElectionProcess : PARTICIPATES_IN
+
+Municipality "*" -right-> "1" Province : BELONGS_TO
+
+Municipality "1" -down-> "*" ElectoralSection : CONTAINS
+
+Person "*" -up-> "1" ElectoralSection : REGISTERED_IN
+
+ElectoralSection "1" -down-> "3" PollingStation : CONTAINS
+
+' ==========================================
+' VISUAL ORDER CONTROL
+' ==========================================
+
+ElectionProcess -[hidden]down- Municipality
+ElectoralSection -[hidden]down- Person
+
+@enduml
