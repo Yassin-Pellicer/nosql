@@ -15,6 +15,8 @@
 \usepackage[table]{xcolor}
 \usepackage{graphicx}
 \graphicspath{{resources/}{./}}
+\usepackage{float}
+\usepackage{fancyvrb}
 \usepackage{array}
 \usepackage{booktabs}
 \usepackage{longtable}
@@ -68,9 +70,6 @@
 % Legibilidad de tablas
 \renewcommand{\arraystretch}{1.25}
 \setlength{\tabcolsep}{5pt}
-
-% Marcador de contenido provisional
-\newcommand{\pendiente}[1]{\textcolor{red!70!black}{\textbf{[PENDIENTE: #1]}}}
 
 \title{\Huge
 Diseño de un sistema electoral\\
@@ -690,7 +689,7 @@ figura~\ref{fig:neo4j-uml}.
 
 \begin{figure}[htbp]
 \centering
-\includegraphics[width=\textwidth,height=0.47\textheight,keepaspectratio]{neo4j.png}
+\includegraphics[width=\textwidth,height=0.4\textheight,keepaspectratio]{neo4j.png}
 \caption{Diagrama lógico del grafo Neo4j: etiquetas (nodos) y relaciones del
 dominio electoral.}
 \label{fig:neo4j-uml}
@@ -1214,6 +1213,7 @@ REPL interactiva y evalúa línea a línea, lo que rompe las consultas
 multilínea.
 
 % =====================================================================
+% =====================================================================
 \subsection{Apache Cassandra: recuento y escrutinio}
 \label{sec:cassandra}
 % =====================================================================
@@ -1221,19 +1221,64 @@ multilínea.
 \subsubsection{Responsabilidad y justificación}
 Cassandra almacena el escrutinio: los records incrementales de cada mesa, los
 resultados por candidatura y los agregados del recuento. Se elige frente a un
-SGBD relacional porque el patrón dominante son escrituras masivas y concurrentes
-durante una ventana de tiempo muy corta (la noche electoral, entre las 20:00 y
-las 23:00), con necesidad de seguir aceptando datos aunque falle un nodo. El
-modelo wide-column y la replicación por particiones encajan con el recuento
-por mesa, municipio y provincia.
+SGBD relacional porque el patrón dominante son escrituras masivas y
+concurrentes durante una ventana de tiempo muy corta (la noche electoral,
+entre las 20:00 y las 23:00), con la necesidad de seguir aceptando datos
+aunque falle un nodo. El modelo wide-column y la replicación por particiones
+encajan con el recuento por mesa, municipio y provincia.
 
 Cassandra \textbf{no} guarda qué ha votado cada persona: solo resultados
 agregados. Tampoco es la fuente de verdad del censo ni de las designaciones;
 para eso están MongoDB y Neo4j.
 
-\subsubsection{Diseño conceptual orientado a la agregación}
-El diseño parte de las consultas, no de las entidades. Las consultas previstas
-son:
+\subsubsection{Infraestructura de servicio}
+A diferencia de MongoDB, Cassandra se despliega como un \textbf{clúster
+distribuido de 6 nodos} \emph{peer-to-peer} sin primario: todos los nodos son
+iguales y cualquiera puede ser \emph{coordinador} de una petición. Los nodos
+(\texttt{cass1}--\texttt{cass6}) se conectan en la red propia
+\texttt{cassnet}; \texttt{cass1} y \texttt{cass2} actúan como \textbf{seeds},
+los puntos de contacto desde los que el resto descubre la topología mediante
+\emph{gossip}. El keyspace usa \texttt{NetworkTopologyStrategy} con factor de
+replicación \texttt{'datacenter1': 6}, de modo que cada partición se replica
+en los 6 nodos y el clúster tolera la caída de hasta 2 nodos. La
+figura~\ref{fig:cassandra-infra} resume el anillo de nodos y la definición de
+un nodo (que se replica para los 6) es:
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth,height=0.5\textheight,keepaspectratio]{cassandra_infra.png}
+\caption{Infraestructura del clúster Cassandra: anillo peer-to-peer de 6 nodos
+con seeds \texttt{cass1} y \texttt{cass2}.}
+\label{fig:cassandra-infra}
+\end{figure}
+\newpage
+
+\begin{lstlisting}
+cass1:
+  image: cassandra:4.1
+  networks: [cassnet]
+  ports: ["9042:9042"]
+  environment:
+    CASSANDRA_SEEDS: cass1,cass2
+    CASSANDRA_NUM_TOKENS: "16"
+    CASSANDRA_ENDPOINT_SNITCH: GossipingPropertyFileSnitch
+    MAX_HEAP_SIZE: 512M
+  volumes: [cass1_data:/var/lib/cassandra]
+\end{lstlisting}
+
+\paragraph{Arranque secuencial.}
+Cassandra no admite bootstraps concurrentes con la configuración por defecto
+(colisiones de tokens), por lo que \texttt{init-cluster.sh} arranca un nodo
+cada vez y espera a que quede \texttt{UN} antes de arrancar el siguiente. Para
+el laboratorio se reducen las esperas fijas de arranque
+(\texttt{-Dcassandra.ring\_delay\_ms=2000} y
+\texttt{-Dcassandra.skip\_wait\_for\_gossip\_to\_settle=0}); en producción se
+conservarían los valores por defecto.
+
+\subsubsection{Diseño lógico}
+El diseño parte de las consultas, no de las entidades: cada tabla se modela
+para que una consulta se resuelva leyendo una única partición. Las consultas
+previstas son:
 
 \begin{longtable}{|L{0.06\textwidth}|L{0.44\textwidth}|L{0.42\textwidth}|}
 \caption{Consultas previstas y claves de acceso en Cassandra.}\label{tab:consultas-cassandra}\\ \hline
@@ -1250,9 +1295,17 @@ Q7 & Incidencias de una mesa & proceso, provincia, municipio, mesa \\ \hline
 
 \end{longtable}
 
-\subsubsection{Diseño lógico}
-El keyspace se define con replicación por centro de datos. Las tablas se
-diseñan para que cada consulta se resuelva con una sola partición.
+La figura~\ref{fig:cassandra-uml} muestra las clases del módulo de escrutinio
+y sus relaciones, y la tabla~\ref{tab:tablas-cassandra} las tablas lógicas con
+su clave de partición.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth,height=0.55\textheight,keepaspectratio]{cassandra.png}
+\caption{Diagrama lógico del módulo de escrutinio (Cassandra): clases y
+relaciones.}
+\label{fig:cassandra-uml}
+\end{figure}
 
 \begin{longtable}{|L{0.27\textwidth}|L{0.30\textwidth}|L{0.35\textwidth}|}
 \caption{Tablas lógicas de Cassandra.}\label{tab:tablas-cassandra}\\ \hline
@@ -1261,221 +1314,87 @@ diseñan para que cada consulta se resuelva con una sola partición.
 \hline
 \textbf{Tabla} & \textbf{Clave de partición} & \textbf{Finalidad} \\ \hline
 \endhead
-\texttt{resultsByStation} & process, province, municipality & Agregado
-derivado: último record acumulado por candidatura y mesa. \\ \hline
-\texttt{resultsByMunicipality} & process, province, municipality &
-Agregado municipal derivado de los records. \\ \hline
-\texttt{resultsByProvince} & process, province & Agregado provincial
-derivado de los records. \\ \hline
-\texttt{resultsByCandidacy} & process, candidacy & Resultados derivados de
-una candidatura en todas las mesas. \\ \hline
-\texttt{candidacies} & process & Catálogo de candidaturas, con las
-pseudo-candidaturas BLANK y NULL. \\ \hline
-\texttt{records} & process, province, municipality & Evolución incremental
-cada 100 votos. \\ \hline
-\texttt{electoralMinutes} & process, province, municipality & Actas
-recibidas y su estado. \\ \hline
-\texttt{incidents} & process, province, municipality & Observaciones e
-incidencias por mesa. \\ \hline
+\texttt{Candidacy} & process & Clase del UML: catálogo de candidaturas
+(incluidas BLANK y NULL). \\ \hline
+\texttt{Record} & process, province, municipality & Clase del UML: evolución
+incremental del recuento, un registro por candidatura cada 100 votos. \\ \hline
+\texttt{ElectoralMinute} & process, province, municipality & Clase del UML:
+actas recibidas y su estado. \\ \hline
+\texttt{Incident} & process, province, municipality & Clase del UML: incidencias
+por mesa. \\ \hline
+\texttt{StationResult} & process, province, municipality & Resultado
+materializado: votos por candidatura y mesa. \\ \hline
+\texttt{MunicipalityResult} & process, province, municipality & Resultado
+materializado: votos agregados por municipio. \\ \hline
+\texttt{ProvinceResult} & process, province & Resultado materializado: votos
+agregados por provincia. \\ \hline
+\texttt{CandidacyResult} & process, candidacy & Resultado materializado: votos
+de una candidatura en todas sus mesas. \\ \hline
+\texttt{VoteTypeResult} & process & Resultado materializado: totales de votos
+en blanco y nulos. \\ \hline
 
 \end{longtable}
-
-\noindent Las tablas \texttt{resultsBy*} no representan una entidad del
-dominio: son vistas materializadas que se recalculan a partir de
-\texttt{records}, tomando el \texttt{votes} del record con mayor
-\texttt{sequence} de cada candidatura en cada mesa. La fuente de verdad del
-escrutinio son los records incrementales.
-
-\subsubsection{CQL de creación}
-\begin{lstlisting}
-CREATE KEYSPACE IF NOT EXISTS electoral_system
-WITH replication = {
-    'class': 'NetworkTopologyStrategy',
-    'datacenter1': 6
-};
-
-CREATE TABLE IF NOT EXISTS electoral_system."candidacies" (
-    "processId"      TEXT,
-    "candidacyId"    UUID,
-    "name"           TEXT,
-    "acronym"        TEXT,
-    "type"           TEXT,   -- PARTY | BLANK | NULL
-    PRIMARY KEY (("processId"), "candidacyId")
-);
-
-CREATE TABLE IF NOT EXISTS electoral_system."resultsByStation" (
-    "processId"      TEXT,
-    "provinceId"     INT,
-    "municipalityId" INT,
-    "stationId"      TEXT,   -- processId + municipalityId + sectionCode + stationCode
-    "candidacyId"    UUID,
-    "votes"          BIGINT,
-    "scrutinyDate"   TIMESTAMP,
-    PRIMARY KEY (
-        ("processId", "provinceId", "municipalityId"),
-        "stationId",
-        "candidacyId"
-    )
-);
-
-CREATE TABLE IF NOT EXISTS electoral_system."resultsByMunicipality" (
-    "processId"      TEXT,
-    "provinceId"     INT,
-    "municipalityId" INT,
-    "candidacyId"    UUID,
-    "votes"          BIGINT,
-    PRIMARY KEY (
-        ("processId", "provinceId", "municipalityId"),
-        "candidacyId"
-    )
-);
-
-CREATE TABLE IF NOT EXISTS electoral_system."resultsByProvince" (
-    "processId"      TEXT,
-    "provinceId"     INT,
-    "candidacyId"    UUID,
-    "votes"          BIGINT,
-    PRIMARY KEY (("processId", "provinceId"), "candidacyId")
-);
-
-CREATE TABLE IF NOT EXISTS electoral_system."resultsByCandidacy" (
-    "processId"      TEXT,
-    "candidacyId"    UUID,
-    "provinceId"     INT,
-    "municipalityId" INT,
-    "stationId"      TEXT,
-    "votes"          BIGINT,
-    PRIMARY KEY (
-        ("processId", "candidacyId"),
-        "provinceId",
-        "municipalityId",
-        "stationId"
-    )
-);
-
-CREATE TABLE IF NOT EXISTS electoral_system."records" (
-    "processId"      TEXT,
-    "provinceId"     INT,
-    "municipalityId" INT,
-    "stationId"      TEXT,
-    "candidacyId"    UUID,
-    "recordId"       UUID,
-    "sequence"       INT,
-    "scrutinyDate"   TIMESTAMP,
-    "totalVotes"     BIGINT,
-    "votes"          BIGINT,
-    PRIMARY KEY (
-        ("processId", "provinceId", "municipalityId"),
-        "stationId",
-        "sequence",
-        "scrutinyDate",
-        "candidacyId"
-    )
-);
-
-CREATE TABLE IF NOT EXISTS electoral_system."electoralMinutes" (
-    "processId"      TEXT,
-    "provinceId"     INT,
-    "municipalityId" INT,
-    "stationId"      TEXT,
-    "minuteId"      UUID,
-    "scrutinyDate"   TIMESTAMP,
-    "receptionDate"  TIMESTAMP,
-    "status"         TEXT,
-    "documentHash"   TEXT,
-    "version"        INT,
-    PRIMARY KEY (
-        ("processId", "provinceId", "municipalityId"),
-        "stationId",
-        "minuteId"
-    )
-);
-
-CREATE TABLE IF NOT EXISTS electoral_system."incidents" (
-    "processId"      TEXT,
-    "provinceId"     INT,
-    "municipalityId" INT,
-    "stationId"      TEXT,
-    "incidentId"     UUID,
-    "description"    TEXT,
-    "date"           TIMESTAMP,
-    "status"         TEXT,
-    PRIMARY KEY (
-        ("processId", "provinceId", "municipalityId"),
-        "stationId",
-        "incidentId"
-    )
-);
-\end{lstlisting}
 
 \noindent La clave de partición distribuye los datos por proceso, provincia y
 municipio. El identificador \texttt{stationId} es la cadena compuesta
 \texttt{processId + municipalityId + sectionCode + stationCode}, de modo que la
-misma mesa física no colisiona con la de otra convocatoria. \texttt{records}
-guarda la evolución incremental (un registro por candidatura y lote de 100
-votos), mientras que las tablas \texttt{resultsBy*} son agregados
-derivados que recalculan el total final por mesa, municipio, provincia y
-candidatura a partir del último record acumulado. Hay que vigilar municipios con
-particiones excesivamente grandes y separar, si es necesario, los records de los
-totales.
+misma mesa física no colisiona con la de otra convocatoria.
 
-\subsubsection{Creación en el clúster}
-\begin{lstlisting}
-# Comprobar el estado del clúster
-nodetool status
+\noindent Las cuatro primeras tablas son las clases del UML; las cinco de
+resultados no son entidades del dominio, sino \textbf{agregados
+materializados}. Hacen falta porque Cassandra no admite \texttt{JOIN} y cada
+consulta debe resolverse leyendo una única partición: en lugar de sumar todos
+los records cada vez, se materializa el total de votos a cada granularidad
+(mesa, municipio, provincia, candidatura y tipo de voto) para que las consultas
+Q1--Q4 y Q7 se respondan con una sola lectura. Estos agregados se calculan a
+partir de \texttt{Record}, tomando el \texttt{votes} del record de mayor
+\texttt{sequence} de cada candidatura en cada mesa; la fuente de verdad del
+escrutinio son los records incrementales, cuyo campo \texttt{votes} es
+acumulado.
 
-# Abrir cqlsh contra un nodo
-cqlsh <ip-nodo-cassandra> 9042
+\noindent Las candidaturas incluyen dos pseudo-candidaturas (\texttt{BLANK} y
+\texttt{NULL}) para que los votos en blanco y nulos entren en el mismo flujo de
+recuento sin alterar el modelo. El campo \texttt{documentHash} del acta permite
+verificar la integridad del documento digitalizado, aunque no demuestra por sí
+solo la autenticidad del original.
 
-# Verificar el keyspace
-DESCRIBE KEYSPACE electoral_system;
-\end{lstlisting}
-
-El clúster se levanta con Docker Compose sobre 6 nodos
-(\texttt{cass1}--\texttt{cass6}) en la red \texttt{cassnet}. \texttt{cass1} y
-\texttt{cass2} actúan como seeds y el arranque es secuencial (un nodo cada vez)
-para evitar colisiones de tokens. \texttt{init-cluster.sh} espera a que los 6
-nodos estén \texttt{UN} y aplica el esquema. La réplica es
-\texttt{'datacenter1': 6}, de modo que cada partición se guarda en los 6 nodos.
-
-\subsubsection{Carga de datos}
-Los resultados se generan y cargan con \texttt{simulate\_results.py}, que lee el
-fichero \texttt{parties.json} (partidos y porcentaje base de voto) y obtiene de
-Neo4j la estructura territorial. Para cada mesa simula la participación y el
-reparto de votos, emite los records incrementales y materializa los agregados.
-La semilla es el \texttt{stationId}, por lo que la carga es reproducible.
+\subsubsection{Creación de la base de datos}
+El clúster se levanta con \texttt{init-cluster.sh}, que arranca los 6 nodos de
+forma secuencial y aplica el esquema con \texttt{schema.cql} mediante cqlsh:
 
 \begin{lstlisting}
-{
-  "processId": "GE-2026-29N",
-  "turnout": { "mean": 0.795, "std": 0.03 },
-  "parties": [
-    { "acronym": "PP",      "share": 0.33, ... },
-    { "acronym": "PSOE",    "share": 0.29, ... },
-    { "acronym": "VOX",     "share": 0.16, ... },
-    { "acronym": "PODEMOS", "share": 0.05, ... },
-    { "acronym": "FA",      "share": 0.05, ... }
-  ]
-}
+docker compose up -d        # red cassnet
+./init-cluster.sh           # cass1..cass6 + schema.cql
 \end{lstlisting}
+
+\subsubsection{Carga de datos y generación del escrutinio \texttt{simulate\_results.py}}
+Los resultados se generan y cargan con \texttt{simulate\_results.py}, que lee
+\texttt{parties.json} (partidos y porcentaje base de voto) y obtiene de Neo4j
+la estructura territorial (mesas, secciones, municipios, provincias y censo
+elegible). Para cada mesa simula la participación y el reparto de votos, emite
+los records incrementales cada 100 votos y materializa los agregados por mesa,
+municipio, provincia y candidatura, además de las actas y las incidencias. La
+semilla es el \texttt{stationId}, por lo que la carga es determinista y
+reproducible:
 
 \begin{lstlisting}
-python3 simulate_results.py --reset
+python3 processes/simulate_results.py --reset
 \end{lstlisting}
 
-\noindent Una ejecución completa sobre las 1.989 mesas genera 5 candidaturas,
-9.784 resultados por mesa, 16.528 records, 1.989 actas y 39 incidencias, con un
-total de 232.314 votos emitidos.
+Una ejecución completa genera del orden de 2\,000 actas, un \texttt{Record} por
+candidatura y lote, los agregados derivados y unas decenas de incidencias, con
+un total de unos 230\,000 votos emitidos.
 
 \subsubsection{Consultas de ejemplo}
 El script \texttt{run-queries.sh} ejecuta \texttt{queries.cql} mediante
-\texttt{run\_queries.py} y muestra cada resultado con su título. Las seis
-consultas son:
+\texttt{run\_queries.py} y muestra cada resultado con su título. Por ejemplo,
+la evolución del escrutinio de una mesa y la auditoría global:
+
 \begin{lstlisting}
 -- Q1. Rastro del escrutinio de una mesa agrupado por lote y fecha
 SELECT "sequence", "scrutinyDate", "candidacyId", "recordId",
        "totalVotes", "votes"
-FROM electoral_system."records"
+FROM electoral_system."Record"
 WHERE "processId" = 'GE-2026-29N'
   AND "provinceId" = 46
   AND "municipalityId" = 46017
@@ -1483,274 +1402,302 @@ WHERE "processId" = 'GE-2026-29N'
 ORDER BY "sequence" ASC, "scrutinyDate" ASC, "candidacyId" ASC
 LIMIT 50;
 
--- Q2. Avance del escrutinio por mesa en un municipio
-SELECT "stationId", MAX("sequence") AS "lastBatch",
-       MAX("scrutinyDate") AS "lastUpdate"
-FROM electoral_system."records"
-WHERE "processId" = 'GE-2026-29N'
-  AND "provinceId" = 46
-  AND "municipalityId" = 46017
-GROUP BY "stationId";
-
--- Q3. Votos de una candidatura por municipio en una provincia
-SELECT "municipalityId", SUM("votes") AS "totalVotes"
-FROM electoral_system."resultsByCandidacy"
-WHERE "processId" = 'GE-2026-29N'
-  AND "candidacyId" = 9b433a1f-00a5-5051-8a4b-4b628ce85376
-  AND "provinceId" = 46
-GROUP BY "municipalityId";
-
--- Q4. Actas recibidas pero aun no computadas
-SELECT "stationId", "status", "receptionDate", "documentHash", "version"
-FROM electoral_system."electoralMinutes"
-WHERE "processId" = 'GE-2026-29N'
-  AND "provinceId" = 21
-  AND "municipalityId" = 21050
-  AND "status" = 'RECEIVED'
-ALLOW FILTERING;
-
--- Q5. Incidencias registradas tras las 21:00 en un municipio
-SELECT "stationId", "description", "date", "status"
-FROM electoral_system."incidents"
-WHERE "processId" = 'GE-2026-29N'
-  AND "provinceId" = 46
-  AND "municipalityId" = 46250
-  AND "date" >= '2026-11-29 21:00:00+0000'
-ALLOW FILTERING;
-
 -- Q6. Auditoria de todos los resultados por partido
 SELECT "candidacyId", SUM("votes") AS "totalVotes", COUNT(*) AS "stations"
-FROM electoral_system."resultsByCandidacy"
+FROM electoral_system."CandidacyResult"
 WHERE "processId" = 'GE-2026-29N'
 GROUP BY "candidacyId"
 ALLOW FILTERING;
 \end{lstlisting}
 
 \noindent Además, \texttt{audit-results.sh} cruza las cuatro tablas de
-agregados y comprueba que el total de votos de cada partido coincide en todas
-ellas.
+agregados (\texttt{StationResult}, \texttt{MunicipalityResult},
+\texttt{ProvinceResult} y \texttt{CandidacyResult}) y comprueba que el
+total de votos de cada partido coincide en todas ellas.
 
-\subsubsection{Consideraciones}
+
+% =====================================================================
+\section{Estructura del proyecto y reproducción del sistema}
+\label{sec:estructura}
+% =====================================================================
+
+\subsection{Estructura del proyecto}
+El repositorio organiza el código en tres carpetas, una por motor, más los
+scripts de orquestación en la raíz. La estructura de directorios (omitiendo la
+carpeta de documentación) es la siguiente:
+
+\begin{Verbatim}[frame=single, rulecolor=\color{gray!45}, framesep=5pt, fontsize=\small, samepage=true]
+├── neo4j/
+│   ├── docker-compose.yml
+│   ├── scripts/
+│   │   ├── init-db.sh
+│   │   └── run-queries.sh
+│   └── dbcode/
+│       ├── setup.cypher
+│       └── queries.cypher
+├── mongodb/
+│   ├── docker-compose.yml
+│   ├── scripts/
+│   │   ├── init-cluster.sh
+│   │   └── run-queries.sh
+│   ├── dbcode/
+│   │   ├── schema.js
+│   │   └── queries.js
+│   └── draw/
+│       ├── draw.py
+│       └── eligibles.json
+├── cassandra/
+│   ├── docker-compose.yml
+│   ├── scripts/
+│   │   ├── init-cluster.sh
+│   │   ├── run-queries.sh
+│   │   └── audit-results.sh
+│   ├── dbcode/
+│   │   ├── schema.cql
+│   │   └── queries.cql
+│   └── processes/
+│       ├── simulate_results.py
+│       ├── run_queries.py
+│       ├── audit_results.py
+│       └── parties.json
+├── plantuml/
+│   ├── project.plantuml
+│   ├── neoj4.plantuml
+│   ├── mongodb.plantuml
+│   ├── cassandra.plantuml
+│   └── infra.plantuml
+├── init-all.sh
+└── delete-all.sh
+\end{Verbatim}
+
+Cada motor empaqueta su \texttt{docker-compose.yml}, sus \textbf{scripts}
+(\texttt{scripts/}) y su \textbf{código de datos} (\texttt{dbcode/}, con el
+esquema y las consultas; en Cassandra además el directorio \texttt{processes/}
+con los scripts Python de simulación y auditoría). Los identificadores comunes
+(\texttt{processId}, \texttt{provinceId}, \texttt{municipalityId},
+\texttt{stationId}, \texttt{personId}, \texttt{candidacyId}) permiten
+relacionar los datos entre los tres motores sin duplicarlos.
+
+\subsection{Razones de la implementación}
+El reparto entre motores responde al patrón de acceso de cada dato (véase la
+tabla~\ref{tab:reparto}): Neo4j guarda las relaciones administrativas, MongoDB
+el sorteo y su auditoría, y Cassandra el escrutinio. La implementación sigue
+tres principios:
+
 \begin{itemize}[noitemsep]
-  \item Los resultados provisionales transmitidos por la Administración no
-        deben confundirse con el escrutinio oficial de las juntas.
-  \item Los votos en blanco y los nulos no son partidos: se modelan como
-        pseudo-candidaturas (\texttt{BLANK} y \texttt{NULL}) para que entren
-        en el mismo flujo de records y resultados sin romper el esquema.
-  \item El campo \texttt{votes} de un record es acumulado: al llegar un nuevo
-        lote de 100 votos se le suman los votos ya procesados de esa
-        candidatura. El total final se obtiene del record con mayor
-        \texttt{sequence} y se materializa en las tablas \texttt{resultsBy*}.
-  \item El campo \texttt{documentHash} permite verificar la integridad del
-        documento digitalizado, pero no demuestra por sí solo la autenticidad
-        del acta original.
-  \item La consolidación de agregados debe ser un proceso controlado, no una
-        consulta global improvisada sobre todas las particiones.
+  \item \textbf{Un motor por responsabilidad.} Cada motor es la fuente de
+        verdad de una única parte del proceso y los demás solo guardan
+        referencias.
+  \item \textbf{Carga dinámica, no ficheros estáticos.} Las bases de datos se
+        pueblan ejecutando código, no leyendo ficheros de datos precocinados.
+  \item \textbf{Reproducibilidad.} Las cargas son deterministas (semilla por
+        mesa o por \texttt{stationId}), de modo que el mismo escenario produce
+        el mismo resultado.
 \end{itemize}
 
-% =====================================================================
-\section{Integración, servicios y despliegue}
-% =====================================================================
+La razón de poblar las bases de datos de forma dinámica responde a cómo se ha
+concebido el sistema. Por un lado, el sorteo de MongoDB (\texttt{draw.py})
+\textbf{exige} leer en tiempo de ejecución a las personas elegibles del grafo
+de Neo4j: la elegibilidad (mayores de 18 años inscritos en una sección) es un
+dato derivado que depende del grafo, por lo que no puede materializarse en un
+fichero estático sin romper el flujo. Por otro lado, los resultados simulados
+de Cassandra (\texttt{simulate\_results.py}) son \textbf{demasiado numerosos}
+para caber en un fichero simple: con unas 2\,000 mesas y 7 candidaturas, cada
+mesa emite varios records incrementales, lo que suma decenas de miles de filas;
+generarlas de forma determinista a partir de una semilla es la única forma
+práctica de reproducir el escenario sin un volcado enorme.
 
-\subsection{Capa de servicios}
-La capa de servicios actúa como fachada única y evita que las aplicaciones
-hablen directamente con los tres motores. Sus funciones son:
+\subsection{Reproducción del sistema}
+Todo el sistema se levanta desde cero con un único comando, que ejecuta los
+tres motores en orden (Neo4j $\rightarrow$ MongoDB $\rightarrow$ Cassandra) y
+carga sus datos:
+
+\begin{lstlisting}
+./init-all.sh
+\end{lstlisting}
+
+Pasos que realiza \texttt{init-all.sh}:
+
+\begin{enumerate}[noitemsep]
+  \item \textbf{Neo4j.} \texttt{scripts/init-db.sh} borra contenedor y volumen,
+        arranca la instancia y aplica \texttt{dbcode/setup.cypher}.
+  \item \textbf{MongoDB.} Recrea los volúmenes, levanta los 6 nodos, inicia el
+        replica set (\texttt{init-cluster.sh}), aplica \texttt{dbcode/schema.js}
+        y ejecuta \texttt{draw/draw.py}.
+  \item \textbf{Cassandra.} Recrea los volúmenes, arranca los 6 nodos de forma
+        secuencial (\texttt{init-cluster.sh}) y ejecuta
+        \texttt{processes/simulate\_results.py --reset}.
+\end{enumerate}
 
 \begin{itemize}[noitemsep]
-  \item Exponer una API de consulta y de operaciones electorales.
-  \item Validar identificadores y coherencia entre sistemas.
-  \item Registrar auditoría de sorteos, actas y correcciones.
-  \item Aplicar autorización y control de acceso.
-  \item Orquestar el intercambio de datos entre MongoDB, Neo4j y Cassandra.
+  \item \textbf{Requisitos previos.} Docker con \texttt{docker compose},
+        Python 3 y los paquetes \texttt{neo4j}, \texttt{pymongo} y
+        \texttt{cassandra-driver} (\texttt{pip install neo4j pymongo
+        cassandra-driver}). El script los comprueba al inicio.
+  \item \textbf{Consultas.} Una vez cargado, cada motor dispone de su
+        \texttt{run-queries.sh}: \texttt{neo4j/scripts/run-queries.sh},
+        \texttt{mongodb/scripts/run-queries.sh} y
+        \texttt{cassandra/scripts/run-queries.sh}; en Cassandra,
+        \texttt{audit-results.sh} cruza los agregados.
+  \item \textbf{Limpieza.} \texttt{./delete-all.sh} elimina contenedores,
+        volúmenes y redes de los tres motores.
 \end{itemize}
 
-\subsection{Identificadores compartidos}
-Para evitar duplicidades se adoptan identificadores comunes:
-\texttt{processId}, \texttt{provinceId}, \texttt{municipalityId},
-\texttt{stationId}, \texttt{personId}, \texttt{candidacyId} y
-\texttt{assignmentId}. Cada motor es dueño de una parte del dato y los
-demás guardan solo la referencia necesaria.
-
-Dos identificadores merecen especial atención porque su unicidad depende del
-proceso electoral:
-\begin{itemize}[noitemsep]
-  \item \texttt{stationId} no es el código de mesa: es la composición
-        \texttt{processId} $+$ \texttt{municipalityId} $+$ \texttt{sectionCode}
-        $+$ \texttt{stationCode}. Así una mesa de una convocatoria no se
-        confunde con la misma mesa de otra.
-  \item \texttt{candidacyId} identifica la candidatura de un partido en un
-        proceso concreto. El mismo partido en otra convocatoria es otra
-        candidatura, y las pseudo-candidaturas \texttt{BLANK} y \texttt{NULL}
-        también reciben su identificador.
-\end{itemize}
-
-\subsection{Auditoría y trazabilidad}
-Toda operación sensible debe quedar registrada con fecha, actor, versión y
-resultado. En Cassandra se conservan los records incrementales y las actas
-versionadas; en MongoDB se conservan semilla y hashes del sorteo; en Neo4j se
-mantiene la evolución de las designaciones mediante estados.
-
-\subsection{Seguridad y protección de datos}
-\begin{itemize}[noitemsep]
-  \item Seudonimización de personas en el grafo.
-  \item Separación entre datos personales (MongoDB) y datos agregados
-        (Cassandra).
-  \item Cifrado en tránsito y control de acceso por rol.
-  \item Registro de auditoría y retención limitada de datos personales.
-\end{itemize}
-
-\subsection{Despliegue}
-La implementación de la asignatura exige un clúster de Cassandra, un clúster
-de MongoDB y una máquina virtual con Neo4j. La tabla siguiente resume la
-propuesta.
-
-\begin{longtable}{|L{0.13\textwidth}|L{0.14\textwidth}|L{0.34\textwidth}|L{0.27\textwidth}|}
-\caption{Despliegue de los componentes.}\label{tab:despliegue}\\ \hline
-\textbf{Sistema} & \textbf{Nodos} & \textbf{Configuración} & \textbf{Observaciones} \\ \hline
-\endfirsthead
-\hline
-\textbf{Sistema} & \textbf{Nodos} & \textbf{Configuración} & \textbf{Observaciones} \\ \hline
-\endhead
-Cassandra & 6 nodos & \texttt{NetworkTopologyStrategy},
-RF = 6, un \texttt{datacenter1} & Tolerancia a dos nodos caídos. \\ \hline
-MongoDB & 6 nodos & Replica set
-\texttt{rsElectoral} & 5 nodos con voto + 1 oculto y retrasado; tolera dos
-caídas. \\ \hline
-Neo4j & 1 máquina virtual & Neo4j Community o Enterprise &
-Suficiente para el grafo del proyecto. \\ \hline
-Servicios & 1 máquina virtual & API y utilidades de carga & Puede
-compartir host con Neo4j si hay recursos. \\ \hline
-
-\end{longtable}
-
-\pendiente{Completar con IPs, nombres de máquina, versiones exactas y
-credenciales de laboratorio (sin incluir contraseñas reales en el documento).}
-
-% =====================================================================
-\section{Pruebas y validación}
-% =====================================================================
-
-\begin{longtable}{|L{0.10\textwidth}|L{0.42\textwidth}|L{0.40\textwidth}|}
-\caption{Pruebas y criterios de aceptación.}\label{tab:pruebas}\\ \hline
-\textbf{ID} & \textbf{Prueba} & \textbf{Criterio de aceptación} \\ \hline
-\endfirsthead
-\hline
-\textbf{ID} & \textbf{Prueba} & \textbf{Criterio de aceptación} \\ \hline
-\endhead
-P-01 & Reproducibilidad del sorteo con la misma semilla & Mismo resultado y
-mismos hashes. \\ \hline
-P-02 & Carga masiva de actas en Cassandra & Sin errores y dentro del tiempo
-previsto. \\ \hline
-P-03 & Consulta de mesas por municipio en Neo4j & Resultado correcto en una
-sola consulta. \\ \hline
-P-04 & Detección de acta duplicada & El sistema rechaza o marca el duplicado. \\ \hline
-P-05 & Caída de un nodo de Cassandra & El clúster sigue aceptando escrituras. \\ \hline
-P-06 & Ausencia de datos personales en Neo4j & Ningún nodo contiene DNI,
-nombre o domicilio. \\ \hline
-P-07 & Sustitución por suplente tras una excusa & La designación se actualiza
-y se notifica. \\ \hline
-
-\end{longtable}
-
-\pendiente{Registrar resultados reales de las pruebas y evidencias (capturas,
-logs o tiempos).}
-
-% =====================================================================
 \section{Conclusiones}
 % =====================================================================
 
-\pendiente{Redactar las conclusiones definitivas.}
+El proyecto demuestra que un mismo dominio electoral puede modelarse con tres
+paradigmas NoSQL complementarios, repartiendo cada responsabilidad al motor que
+mejor la resuelve: \textbf{Neo4j} para las relaciones administrativas y la
+estructura territorial, \textbf{MongoDB} para el sorteo, su auditoría y las
+designaciones, y \textbf{Cassandra} para el escrutinio masivo y sus agregados.
+La clave no está en sustituir el modelo relacional, sino en delimitar con rigor
+qué parte del problema se beneficia de cada modelo y justificar técnicamente la
+decisión.
 
-Como borrador, el proyecto permite comprobar que un mismo dominio electoral
-se beneficia de tres modelos de datos distintos: Cassandra para el volumen y
-la disponibilidad del escrutinio, MongoDB para la flexibilidad y las
-transacciones del sorteo, y Neo4j para las relaciones administrativas. La
-clave está en repartir responsabilidades con criterio y en no duplicar datos
-sin necesidad.
+De la implementación se extraen varias conclusiones:
 
-También se ha aprendido que la elección de la tecnología debe justificarse
-por el patrón de acceso y no por moda: cada motor resuelve bien una parte del
-problema y mal las demás. El límite legal del sistema (sistemas auxiliares,
-[4] no sustitutivos) condiciona además el diseño y obliga a separar resultados
-provisionales de escrutinio oficial.
+\begin{itemize}[noitemsep]
+  \item La elección del motor debe responder al \textbf{patrón de acceso}
+        (escrituras masivas, recorridos de grafos o documentos flexibles) y no
+        a la moda: cada motor resuelve bien una parte del problema y mal las
+        demás.
+  \item El modelado en Cassandra es \textbf{orientado a consultas}: se diseñan
+        tablas para que cada consulta lea una única partición, aceptando la
+        denormalización y los agregados materializados (\texttt{StationResult},
+        \texttt{MunicipalityResult}, \texttt{ProvinceResult},
+        \texttt{CandidacyResult}).
+  \item La \textbf{carga dinámica} de datos, lejos de ser una limitación, es
+        una consecuencia del diseño: el sorteo necesita leer la elegibilidad del
+        grafo en tiempo de ejecución y los resultados simulados son demasiado
+        numerosos para un fichero estático.
+  \item La \textbf{reproducibilidad} (semillas deterministas, hashes de
+        auditoría y scripts de orquestación) convierte el despliegue en un
+        proceso repetible y verificable de un solo comando.
+  \item El límite legal (sistemas auxiliares, no sustitutivos) obliga a separar
+        resultados provisionales del escrutinio oficial y a cuidar la
+        trazabilidad y la protección de datos.
+\end{itemize}
 
-% =====================================================================
-\begin{thebibliography}{9}
-% =====================================================================
-
-\bibitem{cassandra}
-Apache Software Foundation.
-\emph{Apache Cassandra Documentation}.
-\url{https://cassandra.apache.org/doc/latest/}
-
-\bibitem{mongodb}
-MongoDB Inc.
-\emph{MongoDB Manual}.
-\url{https://www.mongodb.com/docs/manual/}
-
-\bibitem{neo4j}
-Neo4j Inc.
-\emph{Neo4j Operations Manual and Cypher Manual}.
-\url{https://neo4j.com/docs/}
-
-\bibitem{loreg}
-Jefatura del Estado.
-\emph{Ley Orgánica 5/1985, de 19 de junio, del Régimen Electoral General
-(LOREG)}.
-\url{https://www.boe.es/buscar/act.php?id=BOE-A-1985-11672}
-
-\bibitem{nosql}
-P. J. Sadalage y M. Fowler.
-\emph{NoSQL Distilled: A Brief Guide to the Emerging World of Polyglot
-Persistence}.
-Addison-Wesley, 2012.
-
-\end{thebibliography}
+Como líneas de trabajo futuro quedan la capa de servicios y su API, la
+securización del despliegue (autenticación y cifrado en tránsito), y la
+validación del escalado real de Cassandra y del failover de MongoDB bajo carga.
 
 % =====================================================================
 \newpage
 \appendix
+% =====================================================================
+% =====================================================================
 \section{Anexo sobre utilización de IA generativa}
 % =====================================================================
 
-De acuerdo con las instrucciones de la asignatura, se recoge a continuación la
-reflexión sobre el uso de inteligencia artificial generativa. Este anexo es
-\pendiente{provisional y debe completarse con la experiencia real del equipo}.
+De acuerdo con las instrucciones de la asignatura, se describe a continuación
+el impacto que ha tenido la inteligencia artificial generativa en el desarrollo
+de este trabajo. La IA se ha empleado como apoyo: todas las decisiones de
+diseño y la validación final son responsabilidad del autor.
 
 \begin{enumerate}
+
   \item \textbf{Tecnología utilizada.}
-        \pendiente{Plataforma(s), modelo concreto y versión.}
+  Se ha trabajado con \textbf{OpenCode}, un entorno de agente de codificación
+  basado en un modelo de lenguaje de gran tamaño (LLM), ejecutado desde
+  terminal y con acceso al repositorio y a un intérprete de comandos. El modelo
+  concreto es un LLM de la familia DeepSeek, en su variante orientada a
+  generación de código. Toda la interacción ha sido por escrito, en modo
+  conversacional y de agente (el asistente edita ficheros y ejecuta comandos por
+  sí mismo).
 
   \item \textbf{Herramientas y complementos.}
-        \pendiente{Solo chat, agentes, skills, plugins, conectores, etc.}
+  Además del chat, se han usado las capacidades de \emph{agente} de OpenCode:
+  edición directa de ficheros del repositorio, ejecución de comandos de
+  \emph{shell} (Docker, \texttt{docker compose}, \texttt{cqlsh},
+  \texttt{cypher-shell}, \texttt{mongosh}, \texttt{nodetool}) y ejecución de
+  código. También se han utilizado dos \emph{skills} incorporadas: una de
+  consulta sobre el propio OpenCode (configuración, agentes, proveedores) y
+  otra para reportar incidencias del entorno. No se ha desarrollado ningún
+  \emph{skill} o complemento personalizado: todo el soporte es el que trae la
+  herramienta por defecto, junto con subagentes especializados (exploración del
+  código y tareas generales) para delegar búsquedas concretas.
 
   \item \textbf{Objetivos para los que se utilizó la IA.}
-        \pendiente{Comprensión, diseño, programación, depuración,
-        documentación, pruebas, comparación de alternativas.}
+  La IA se ha usado para: (i) \emph{comprensión} de los conceptos de cada motor
+  (replica sets, factor de replicación, particionado, consistencia eventual);
+  (ii) \emph{diseño}, proponiendo esquemas y consultas a partir del modelo UML;
+  (iii) \emph{programación}, generando los scripts de carga y orquestación;
+  (iv) \emph{depuración}, localizando y corrigiendo errores de sintaxis y de
+  configuración; (v) \emph{documentación}, redactando esta memoria y los
+  diagramas; y (vi) \emph{comparación de alternativas}, como tablas
+  materializadas frente a agregación en consulta en Cassandra.
 
   \item \textbf{Grado de intervención de la IA.}
-        \pendiente{Qué partes concretas generó, revisó o corrigió.}
+  La IA ha generado y revisado la práctica totalidad del código operativo:
+  \texttt{setup.cypher} y \texttt{queries.cypher} (Neo4j), \texttt{schema.js} y
+  \texttt{queries.js} (MongoDB), \texttt{schema.cql} y \texttt{queries.cql}
+  (Cassandra), los scripts Python (\texttt{draw.py},
+  \texttt{simulate\_results.py}, \texttt{run\_queries.py},
+  \texttt{audit\_results.py}), los scripts de shell (\texttt{init-cluster.sh},
+  \texttt{init-db.sh}, \texttt{run-queries.sh}, \texttt{audit-results.sh},
+  \texttt{init-all.sh}, \texttt{delete-all.sh}), los ficheros
+  \texttt{docker-compose.yml} y los diagramas PlantUML. El autor ha definido el
+  modelo conceptual (UML), el reparto entre motores, los requisitos funcionales
+  y no funcionales, y ha revisado y validado cada pieza generada. La IA también
+  realizó tareas de refactorización (traducción de comentarios al inglés,
+  renombrado de tablas para alinearlas con el UML y simplificación de scripts)
+  propuestas y supervisadas por el autor.
 
   \item \textbf{Influencia sobre las decisiones de diseño.}
-        \pendiente{Especialmente en el modelado de datos y en el reparto entre
-        motores.}
+  Las decisiones de diseño (qué motor para qué dato, el modelo UML, la
+  identidad jerárquica de sección y mesa) son del autor. La IA ha influido en
+  decisiones de modelado más finas, razonando alternativas: en Cassandra, el
+  uso de \emph{tablas materializadas} \texttt{*Result} derivadas de
+  \texttt{Record} en lugar de agregar en consulta, y el alineamiento de los
+  nombres de las tablas con las clases y relaciones del UML; en MongoDB, el
+  índice único \texttt{(drawId, role, type, order)} para impedir cargos
+  duplicados; y en el despliegue, el arranque secuencial de los nodos Cassandra
+  y el ajuste de \texttt{ring\_delay\_ms} y
+  \texttt{skip\_wait\_for\_gossip\_to\_settle}.
 
-  \item \textbf{Mecanismos de verificación.}
-        \pendiente{Cómo se comprobó que las respuestas eran correctas.}
+  \item \textbf{Mecanismos de verificación de las respuestas.}
+  Cada propuesta de la IA se ha verificado ejecutándola contra el entorno real:
+  \texttt{./init-all.sh} de extremo a extremo, validación de sintaxis con
+  \texttt{bash -n}, \texttt{python3 -m py\_compile} y
+  \texttt{docker compose config}, y contraste de los totales obtenidos (nodos
+  en Neo4j, documentos en MongoDB, filas en Cassandra) con lo esperado. Las
+  configuraciones dudosas se cotejaron con la documentación oficial de cada
+  motor.
 
-  \item \textbf{Errores, respuestas incorrectas o alucinaciones.}
-        \pendiente{Qué errores se detectaron y cómo se corrigieron.}
+  \item \textbf{Errores, respuestas incorrectas o alucinaciones detectadas.}
+  Se detectaron alucinaciones en nombres de opciones y de propiedades de
+  configuración (por ejemplo, propiedades JVM de Cassandra o banderas de
+  \texttt{mongosh}), y algunas respuestas iniciales con sintaxis inválida. Se
+  detectaron porque no compilaban o no se comportaban como se describía, y se
+  corrigieron consultando la documentación oficial y probando el resultado
+  real. En ocasiones la IA asumió nombres de tablas o parámetros que no
+  coincidían con el modelo, lo que obligó a alinearlos a posteriori con el UML.
 
   \item \textbf{Ventajas respecto a no haber utilizado IA.}
-        \pendiente{Comprensión, tiempo, calidad, exploración de alternativas.}
+  Aceleró notablemente la generación de código repetitivo (esquemas, scripts y
+  configuración), la exploración de alternativas de diseño y la depuración, y
+  permitió iterar con rapidez sobre el modelo de datos y la infraestructura,
+  reduciendo el tiempo total de desarrollo y facilitando una comprensión más
+  rápida de tecnologías que se veían por primera vez.
 
   \item \textbf{Desventajas, riesgos o costes.}
-        \pendiente{Dependencia, errores, pérdida de comprensión, tiempo de
-        revisión.}
+  Riesgo de dependencia y de aceptar respuestas plausibles pero incorrectas;
+  alucinaciones y respuestas desactualizadas; velocidad de razonamiento
+  limitada en tareas largas; pérdida parcial de comprensión si no se contrasta
+  lo generado; y un tiempo de revisión y verificación no despreciable, que en
+  configuraciones de infraestructura resultó imprescindible.
 
   \item \textbf{Conclusión crítica.}
-        \pendiente{En qué tareas se recomienda usar IA, en cuáles no y por
-        qué.}
+  Se recomienda el uso de IA para comprender conceptos, generar y depurar
+  código repetitivo, explorar alternativas y redactar documentación, siempre
+  como apoyo y con verificación posterior. No se recomienda delegar sin
+  revisión las decisiones arquitectónicas, el modelado de datos ni la
+  configuración de infraestructura o seguridad, porque es ahí donde se
+  concentran las respuestas plausibles pero erróneas y donde el coste de un
+  error es mayor.
+
 \end{enumerate}
 
 \end{document}

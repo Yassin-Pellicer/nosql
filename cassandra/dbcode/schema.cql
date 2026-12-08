@@ -13,7 +13,7 @@ CREATE TABLE IF NOT EXISTS electoral_system."Candidacy" (
     PRIMARY KEY (("processId"), "candidacyId")
 );
 
-CREATE TABLE IF NOT EXISTS electoral_system."RecordByStation" (
+CREATE TABLE IF NOT EXISTS electoral_system."StationResult" (
     "processId"      TEXT,
     "provinceId"     INT,
     "municipalityId" INT,
@@ -28,7 +28,7 @@ CREATE TABLE IF NOT EXISTS electoral_system."RecordByStation" (
     )
 );
 
-CREATE TABLE IF NOT EXISTS electoral_system."RecordByMunicipality" (
+CREATE TABLE IF NOT EXISTS electoral_system."MunicipalityResult" (
     "processId"      TEXT,
     "provinceId"     INT,
     "municipalityId" INT,
@@ -40,7 +40,7 @@ CREATE TABLE IF NOT EXISTS electoral_system."RecordByMunicipality" (
     )
 );
 
-CREATE TABLE IF NOT EXISTS electoral_system."RecordByProvince" (
+CREATE TABLE IF NOT EXISTS electoral_system."ProvinceResult" (
     "processId"      TEXT,
     "provinceId"     INT,
     "candidacyId"    UUID,
@@ -48,7 +48,7 @@ CREATE TABLE IF NOT EXISTS electoral_system."RecordByProvince" (
     PRIMARY KEY (("processId", "provinceId"), "candidacyId")
 );
 
-CREATE TABLE IF NOT EXISTS electoral_system."RecordByCandidacy" (
+CREATE TABLE IF NOT EXISTS electoral_system."CandidacyResult" (
     "processId"      TEXT,
     "candidacyId"    UUID,
     "provinceId"     INT,
@@ -117,7 +117,7 @@ CREATE TABLE IF NOT EXISTS electoral_system."Incident" (
     )
 );
 
-CREATE TABLE IF NOT EXISTS electoral_system."VoteByType" (
+CREATE TABLE IF NOT EXISTS electoral_system."VoteTypeResult" (
     "processId"      TEXT,
     "type"           TEXT,
     "votes"          BIGINT,

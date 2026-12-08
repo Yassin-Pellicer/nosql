@@ -27,11 +27,11 @@ NOISE_SIGMA = 0.30
 
 TABLES = [
     "Candidacy",
-    "RecordByStation",
-    "RecordByMunicipality",
-    "RecordByProvince",
-    "RecordByCandidacy",
-    "VoteByType",
+    "StationResult",
+    "MunicipalityResult",
+    "ProvinceResult",
+    "CandidacyResult",
+    "VoteTypeResult",
     "Record",
     "ElectoralMinute",
     "Incident",
@@ -141,25 +141,25 @@ def prepare_statements(session):
             '("processId", "candidacyId", "name", "acronym", "type") VALUES (?, ?, ?, ?, ?)'
         ),
         "stationResult": session.prepare(
-            f'INSERT INTO {KEYSPACE}."RecordByStation" '
+            f'INSERT INTO {KEYSPACE}."StationResult" '
             '("processId", "provinceId", "municipalityId", "stationId", '
             '"candidacyId", "votes", "scrutinyDate") VALUES (?, ?, ?, ?, ?, ?, ?)'
         ),
         "municipalityResult": session.prepare(
-            f'INSERT INTO {KEYSPACE}."RecordByMunicipality" '
+            f'INSERT INTO {KEYSPACE}."MunicipalityResult" '
             '("processId", "provinceId", "municipalityId", "candidacyId", "votes") VALUES (?, ?, ?, ?, ?)'
         ),
         "provinceResult": session.prepare(
-            f'INSERT INTO {KEYSPACE}."RecordByProvince" '
+            f'INSERT INTO {KEYSPACE}."ProvinceResult" '
             '("processId", "provinceId", "candidacyId", "votes") VALUES (?, ?, ?, ?)'
         ),
         "candidacyResult": session.prepare(
-            f'INSERT INTO {KEYSPACE}."RecordByCandidacy" '
+            f'INSERT INTO {KEYSPACE}."CandidacyResult" '
             '("processId", "candidacyId", "provinceId", "municipalityId", '
             '"stationId", "votes") VALUES (?, ?, ?, ?, ?, ?)'
         ),
         "voteTypeResult": session.prepare(
-            f'INSERT INTO {KEYSPACE}."VoteByType" '
+            f'INSERT INTO {KEYSPACE}."VoteTypeResult" '
             '("processId", "type", "votes", "totalVotes", "percentage") VALUES (?, ?, ?, ?, ?)'
         ),
         "record": session.prepare(

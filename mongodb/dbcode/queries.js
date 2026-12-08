@@ -1,10 +1,15 @@
+// Example queries for the draw module (database: draw_module).
+// Run against the replica set with: ./scripts/run-queries.sh
+
 const d = db.getSiblingDB("draw_module");
 
+// Pick an arbitrary station/process from the data as a demo target.
 const STATION =
   (d.draws.findOne({}, { stationId: 1 }) || {}).stationId || "GE-2026-29N460170001PS1";
 const PROCESS =
   (d.draws.findOne({}, { processId: 1 }) || {}).processId || "GE-2026-29N";
 
+// 1. Composition of a polling station: titulars and substitutes with their names.
 print(`\n== 1. Station ${STATION} composition ==`);
 d.assignments
   .aggregate([
@@ -35,6 +40,7 @@ d.assignments
   ])
   .forEach(printjson);
 
+// 2. Draws of a process with their audit data (seed and hashes), first 10.
 print(`\n== 2. Draws of process ${PROCESS} (first 10) ==`);
 d.draws
   .find(
@@ -54,6 +60,7 @@ d.draws
   .limit(10)
   .forEach(printjson);
 
+// 3. Pending excuses with the person and station affected, last 10.
 print("\n== 3. Pending excuses (last 10) ==");
 d.excuses
   .aggregate([
@@ -94,6 +101,8 @@ d.excuses
   ])
   .forEach(printjson);
 
+// 4. Excuses grouped by reason, with how many are still pending and their
+//    percentage of the total number of excuses.
 print("\n== 4. Excuses by reason ==");
 const totalExcuses = d.excuses.countDocuments();
 const byReason = d.excuses

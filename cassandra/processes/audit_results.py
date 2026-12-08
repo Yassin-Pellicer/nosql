@@ -8,10 +8,10 @@ KEYSPACE = "electoral_system"
 DEFAULT_PROCESS = "GE-2026-29N"
 
 TABLES = [
-    ("RecordByStation", "Station"),
-    ("RecordByMunicipality", "Municipality"),
-    ("RecordByProvince", "Province"),
-    ("RecordByCandidacy", "Candidacy"),
+    ("StationResult", "Station"),
+    ("MunicipalityResult", "Municipality"),
+    ("ProvinceResult", "Province"),
+    ("CandidacyResult", "Candidacy"),
 ]
 
 
