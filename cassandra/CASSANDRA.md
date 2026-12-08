@@ -35,13 +35,20 @@ aggregated results, the electoral minutes and the incidents.
 
 ```
 cassandra/
-├── docker-compose.yml    # 6 nodes cass1..cass6 (bridge network)
-├── init-cluster.sh       # sequential startup + applies schema.cql
-├── schema.cql            # keyspace + 9 tables
-├── queries.cql           # 7 example queries
-├── parties.json          # parties (incl. BLANK/NULL) and base shares
-├── simulate_results.py   # simulates and loads the results
-└── CASSANDRA.md          # this document
+├── docker-compose.yml          # 6 nodes cass1..cass6 (bridge network)
+├── CASSANDRA.md                # this document
+├── scripts/
+│   ├── init-cluster.sh         # sequential startup + applies dbcode/schema.cql
+│   ├── run-queries.sh          # runs dbcode/queries.cql
+│   └── audit-results.sh        # cross-checks the aggregate tables
+├── dbcode/
+│   ├── schema.cql              # keyspace + 9 tables
+│   └── queries.cql             # 7 example queries
+└── processes/
+    ├── simulate_results.py     # simulates and loads the results
+    ├── run_queries.py          # executes the .cql queries
+    ├── audit_results.py        # audit of the aggregate totals
+    └── parties.json            # parties (incl. BLANK/NULL) and base shares
 ```
 
 ---
@@ -51,17 +58,17 @@ cassandra/
 ```bash
 cd cassandra
 docker compose up -d          # (optional) only creates the network
-./init-cluster.sh             # starts nodes one by one + schema.cql
+./scripts/init-cluster.sh     # starts nodes one by one + dbcode/schema.cql
 ```
 
 The script takes a few minutes (6 sequential bootstraps). It applies
-`schema.cql` at the end and prints the cluster status.
+`dbcode/schema.cql` at the end and prints the cluster status.
 
 ---
 
 ## 4. Results simulation
 
-`simulate_results.py` reads `parties.json`, gets the territorial structure from
+`processes/simulate_results.py` reads `processes/parties.json`, gets the territorial structure from
 **Neo4j** (stations → section → municipality → province and eligible census)
 and simulates the scrutiny of each station.
 
@@ -89,8 +96,8 @@ The `share` values are normalized to 1.0 and get lognormal noise per station
 
 ```bash
 pip install cassandra-driver neo4j   # first time
-python3 simulate_results.py --reset           # truncates and reloads
-python3 simulate_results.py --limit 20        # test with 20 stations
+python3 processes/simulate_results.py --reset           # truncates and reloads
+python3 processes/simulate_results.py --limit 20        # test with 20 stations
 ```
 
 Phases:
@@ -181,11 +188,11 @@ docker compose down -v     # stop AND delete data (destructive!)
 ## 8. Running the example queries
 
 ```bash
-./run-queries.sh              # runs queries.cql (7 queries)
-./run-queries.sh otro.cql     # runs any other .cql file
+./scripts/run-queries.sh              # runs dbcode/queries.cql (7 queries)
+./scripts/run-queries.sh otro.cql     # runs any other .cql file
 ```
 
-`run_queries.py` parses `queries.cql`, executes each statement against
+`processes/run_queries.py` parses `dbcode/queries.cql`, executes each statement against
 `electoral_system` and prints every result set with its title. It resolves
 `candidacyId` UUIDs to party acronyms. It requires `cassandra-driver`
 (`pip install cassandra-driver`).
@@ -193,17 +200,17 @@ docker compose down -v     # stop AND delete data (destructive!)
 For a raw cqlsh session:
 
 ```bash
-docker exec -i cass1 cqlsh < queries.cql
+docker exec -i cass1 cqlsh < dbcode/queries.cql
 ```
 
 ### Result audit
 
-Q6 (`queries.cql`) returns the total votes and number of stations per party
+Q6 (`dbcode/queries.cql`) returns the total votes and number of stations per party
 from `resultsByCandidacy`. To cross-check the four aggregate tables:
 
 ```bash
-./audit-results.sh                 # process GE-2026-29N
-./audit-results.sh OTRO-PROCESO    # any other processId
+./scripts/audit-results.sh                 # process GE-2026-29N
+./scripts/audit-results.sh OTRO-PROCESO    # any other processId
 ```
 
 It verifies that, for every candidacy, the total is identical in
@@ -214,7 +221,7 @@ It verifies that, for every candidacy, the total is identical in
 ### Blank and null votes
 
 The simulation includes the `BLANK` and `NULL` pseudo-candidacies from
-`parties.json`. During the load, `simulate_results.py` also writes
+`processes/parties.json`. During the load, `processes/simulate_results.py` also writes
 `resultsByVoteType`, a per-process summary with the quantity of blank/null
 votes, the total votes cast and the resulting percentage. Q7 reads it in a
 single partition:

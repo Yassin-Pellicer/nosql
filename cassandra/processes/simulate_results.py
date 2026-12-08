@@ -21,9 +21,9 @@ Dependencias:
   pip install cassandra-driver neo4j
 
 Uso:
-  python3 simulate_results.py                 # todas las mesas
-  python3 simulate_results.py --reset         # vacía y recarga
-  python3 simulate_results.py --limit 20      # solo 20 mesas (prueba)
+  python3 processes/simulate_results.py                 # todas las mesas
+  python3 processes/simulate_results.py --reset         # vacía y recarga
+  python3 processes/simulate_results.py --limit 20      # solo 20 mesas (prueba)
 =====================================================================
 """
 

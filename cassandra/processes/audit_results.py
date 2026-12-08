@@ -6,8 +6,8 @@ Para cada candidatura comprueba que el total de votos coincide en:
   resultsByStation, resultsByMunicipality, resultsByProvince y resultsByCandidacy
 
 Uso:
-  python3 audit_results.py                 # proceso GE-2026-29N
-  python3 audit_results.py OTRO-PROCESO    # otro processId
+  python3 processes/audit_results.py                 # proceso GE-2026-29N
+  python3 processes/audit_results.py OTRO-PROCESO    # otro processId
 
 Requiere: pip install cassandra-driver
 """

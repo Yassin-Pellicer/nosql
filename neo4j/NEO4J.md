@@ -12,6 +12,29 @@ Data:      named volume neo4j_data
 Auth:      disabled (NEO4J_AUTH=none)
 ```
 
+## Ficheros
+
+```
+neo4j/
+├── NEO4J.md            # este documento
+├── docker-compose.yml  # instancia Neo4j 5
+├── scripts/
+│   ├── init-db.sh      # borra todo, arranca y aplica dbcode/setup.cypher
+│   └── run-queries.sh  # ejecuta dbcode/queries.cypher
+└── dbcode/
+    ├── setup.cypher    # esquema + datos
+    └── queries.cypher  # consultas de ejemplo
+```
+
+## Scripts
+
+```bash
+./scripts/init-db.sh        # borra contenedor + volumen (base de datos desde cero),
+                            # arranca Neo4j y aplica dbcode/setup.cypher
+./scripts/run-queries.sh    # ejecuta dbcode/queries.cypher
+                            # (o ./scripts/run-queries.sh otro.cypher)
+```
+
 Recreate command (Community has one database; the name is fixed at first startup):
 
 ```bash
@@ -66,12 +89,11 @@ Things to know:
 - Data persists in the `neo4j_data` volume, so removing/recreating the container won't lose your graph (but deleting the volume will)
 - **Community Edition supports only one standard database.** `CREATE DATABASE` fails with `Unsupported administration command`; that is Enterprise-only.
 - The database name is set by `initial.dbms.default_database` and **only applies on first initialization**. To change it later you must dump/load the data into a fresh volume, or use a separate container per database.
-- Your environment doesn't have the `docker compose` plugin, so `docker run` is used. If you install it later (`sudo apt install docker-compose-plugin`), this can be converted into a `docker-compose.yml`.
+- The instance is defined in `docker-compose.yml`; `scripts/init-db.sh` recreates it from scratch.
 - **No auth = anyone who can reach these ports has full admin access.** Keep it bound to localhost/firewalled and never expose it to the internet.
-- Run command: `docker exec -i neo4j cypher-shell -d elections --fail-fast < /home/yassin/code/nosql/neo4j/setup.cypher` 
+- Run command: `docker exec -i neo4j cypher-shell -d elections --fail-fast < dbcode/setup.cypher` 
 
 To reset: 
 ```
-docker exec neo4j cypher-shell -d elections "MATCH (n) DETACH DELETE n;"
-docker exec -i neo4j cypher-shell -d elections --fail-fast < /home/yassin/code/nosql/neo4j/setup.cypher
+./scripts/init-db.sh   # borra todo (contenedor + volumen) y recarga dbcode/setup.cypher
 ```

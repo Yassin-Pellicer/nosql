@@ -3,7 +3,7 @@
 # Ejecutar DESPUES de levantar los contenedores (docker compose up -d).
 # Usa mongosh dentro de los contenedores (no requiere mongosh en el host).
 set -euo pipefail
-cd "$(dirname "$0")"
+cd "$(dirname "$0")/.."
 
 RS="rsElectoral"
 
@@ -59,4 +59,4 @@ echo ""
 echo "== Estado del replica set:"
 docker exec mongo1 mongosh --port 27017 --quiet --eval 'rs.status().members.map(m => ({ name: m.name, state: m.stateStr }))'
 echo ""
-echo "Hecho. Ya puedes cargar el esquema (schema.js) y ejecutar draw.py."
+echo "Hecho. Ya puedes cargar el esquema (dbcode/schema.js) y ejecutar draw/draw.py."

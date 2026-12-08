@@ -4,9 +4,9 @@
 # por defecto (colisiones de tokens), así que arrancamos un nodo cada vez y
 # esperamos a que esté UN antes de arrancar el siguiente.
 #
-# Uso: ./init-cluster.sh
+# Uso: ./scripts/init-cluster.sh
 set -euo pipefail
-cd "$(dirname "$0")"
+cd "$(dirname "$0")/.."
 
 start_and_wait() {
   local svc="$1"
@@ -34,8 +34,8 @@ start_and_wait cass5 5
 start_and_wait cass6 6
 
 echo ""
-echo "== Aplicando schema.cql =="
-docker exec -i cass1 cqlsh < schema.cql
+echo "== Aplicando dbcode/schema.cql =="
+docker exec -i cass1 cqlsh < dbcode/schema.cql
 
 echo ""
 echo "== Estado del cluster =="

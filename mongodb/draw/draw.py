@@ -46,9 +46,9 @@ Dependencies:
   pip install neo4j pymongo
 
 Run:
-  python3 draw.py                 # all provinces
-  python3 draw.py 46              # only Valencia
-  python3 draw.py 46 03           # Valencia + Alicante
+  python3 draw/draw.py                 # all provinces
+  python3 draw/draw.py 46              # only Valencia
+  python3 draw/draw.py 46 03           # Valencia + Alicante
 =====================================================================
 """
 
@@ -59,6 +59,7 @@ import random
 import sys
 import uuid
 from datetime import datetime, timezone
+from pathlib import Path
 
 from neo4j import GraphDatabase
 from pymongo import MongoClient, ReplaceOne # type: ignore
@@ -75,7 +76,7 @@ MONGO_URI = (
     "draw_module?replicaSet=rsElectoral"
 )
 
-ELIGIBLES_FILE = "eligibles.json"  # intermediate file with the eligible people
+ELIGIBLES_FILE = Path(__file__).resolve().parent / "eligibles.json"  # intermediate file with the eligible people
 SEED = 20261129  # base seed => reproducible draw
 PROCESS_ID = "GE-2026-29N"  # example election process
 
@@ -404,7 +405,7 @@ def phase5_excuses(db, assignments):
 
 
 def main():
-    # Optional province filter from CLI: python3 draw.py [province ...]
+    # Optional province filter from CLI: python3 draw/draw.py [province ...]
     provinces = sys.argv[1:] or None
 
     neo_driver = GraphDatabase.driver(NEO4J_URI, auth=None)

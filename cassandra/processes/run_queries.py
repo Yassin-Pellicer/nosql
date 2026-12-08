@@ -3,8 +3,8 @@ run_queries.py — ejecuta las consultas de queries.cql contra Cassandra y
 muestra cada resultado con su título.
 
 Uso:
-  python3 run_queries.py                 # ejecuta queries.cql
-  python3 run_queries.py otro.cql        # ejecuta otro fichero
+  python3 processes/run_queries.py                 # ejecuta dbcode/queries.cql
+  python3 processes/run_queries.py otro.cql        # ejecuta otro fichero
 
 Requiere: pip install cassandra-driver   (ya instalado en el laboratorio)
 """
@@ -20,6 +20,7 @@ PORT = 9042
 KEYSPACE = "electoral_system"
 
 BASE_DIR = Path(__file__).resolve().parent
+QUERIES_FILE = BASE_DIR.parent / "dbcode" / "queries.cql"
 
 
 def parse_statements(text):
@@ -84,9 +85,9 @@ def print_rows(rows, candidacy_names):
 
 
 def main():
-    query_file = Path(sys.argv[1]) if len(sys.argv) > 1 else BASE_DIR / "queries.cql"
+    query_file = Path(sys.argv[1]) if len(sys.argv) > 1 else QUERIES_FILE
     if not query_file.is_absolute():
-        query_file = (BASE_DIR / query_file).resolve()
+        query_file = (Path.cwd() / query_file).resolve()
 
     if not query_file.exists():
         print(f"ERROR: no existe el fichero '{query_file}'.", file=sys.stderr)

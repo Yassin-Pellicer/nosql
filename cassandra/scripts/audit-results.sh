@@ -4,8 +4,8 @@
 # tablas de agregados de Cassandra (resultsByStation, ...).
 #
 # Uso:
-#   ./audit-results.sh                 # proceso GE-2026-29N
-#   ./audit-results.sh OTRO-PROCESO    # otro processId
+#   ./scripts/audit-results.sh                 # proceso GE-2026-29N
+#   ./scripts/audit-results.sh OTRO-PROCESO    # otro processId
 #
 # Requisitos:
 #   - Clúster levantado y datos cargados
@@ -13,14 +13,14 @@
 # ============================================================
 set -euo pipefail
 
-cd "$(dirname "$0")"
+cd "$(dirname "$0")/.."
 
 CONTAINER="cass1"
 
 if [ "$(docker inspect -f '{{.State.Running}}' "$CONTAINER" 2>/dev/null || echo false)" != "true" ]; then
   echo "ERROR: el contenedor '$CONTAINER' no está en ejecución." >&2
-  echo "Levanta el clúster con: docker compose up -d && ./init-cluster.sh" >&2
+  echo "Levanta el clúster con: docker compose up -d && ./scripts/init-cluster.sh" >&2
   exit 1
 fi
 
-python3 audit_results.py "${1:-GE-2026-29N}"
+python3 processes/audit_results.py "${1:-GE-2026-29N}"

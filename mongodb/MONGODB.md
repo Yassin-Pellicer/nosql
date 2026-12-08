@@ -31,7 +31,7 @@ Base de datos NoSQL documental que almacena toda la información del **sorteo**:
 
 - Docker + Docker Compose (`sudo apt install docker-compose-plugin`).
 - Imagen oficial `mongo:7.0` (se descarga sola).
-- Para `draw.py`: Python 3 y `pip install neo4j pymongo`.
+- Para `draw/draw.py`: Python 3 y `pip install neo4j pymongo`.
 
 > Los comandos `mongosh` se ejecutan **dentro del contenedor** con
 > `docker exec mongo1 mongosh ...`; no hace falta instalar `mongosh` en el host.
@@ -44,9 +44,15 @@ Base de datos NoSQL documental que almacena toda la información del **sorteo**:
 mongodb/
 ├── MONGODB.md          # este documento
 ├── docker-compose.yml  # 6 nodos mongo1..mongo6 (network_mode: host)
-├── init-cluster.sh     # rs.initiate (sin auth)
-├── schema.js           # colecciones e índices
-└── draw.py             # sistema de sorteo end-to-end (Neo4j -> MongoDB)
+├── scripts/
+│   ├── init-cluster.sh # rs.initiate (sin auth)
+│   └── run-queries.sh  # ejecuta dbcode/queries.js
+├── dbcode/
+│   ├── schema.js       # colecciones e índices
+│   └── queries.js      # consultas de ejemplo
+└── draw/
+    ├── draw.py         # sistema de sorteo end-to-end (Neo4j -> MongoDB)
+    └── eligibles.json  # censo elegible intermedio
 ```
 
 ---
@@ -55,8 +61,8 @@ mongodb/
 
 ```bash
 cd mongodb
-docker compose up -d      # 1. levantar los 6 nodos
-./init-cluster.sh         # 2. iniciar el replica set (espera primario)
+docker compose up -d          # 1. levantar los 6 nodos
+./scripts/init-cluster.sh     # 2. iniciar el replica set (espera primario)
 ```
 
 ### 4.1 Cargar el esquema
@@ -64,20 +70,20 @@ docker compose up -d      # 1. levantar los 6 nodos
 ```bash
 docker exec -i mongo1 mongosh \
   "mongodb://localhost:27017/draw_module?replicaSet=rsElectoral" \
-  --quiet < schema.js
+  --quiet < dbcode/schema.js
 ```
 
 ### 4.2 Ejecutar el sorteo
 
 ```bash
 pip install neo4j pymongo   # primera vez
-python3 draw.py
+python3 draw/draw.py
 ```
 
-`draw.py` ejecuta las 5 fases y persiste cada una:
+`draw/draw.py` ejecuta las 5 fases y persiste cada una:
 
 1. **Eligible**: lee de Neo4j los mayores de edad (con su sección), los guarda
-   en `eligibles.json` y los sincroniza en MongoDB `persons`.
+   en `draw/eligibles.json` y los sincroniza en MongoDB `persons`.
 2. **Draw (por mesa)**: para **cada** mesa (polling station) elige a sus 9
    miembros entre los elegibles de su sección, de forma determinista
    (seed + hashes) y escribe un `draws` por mesa. Las mesas de una misma
@@ -90,6 +96,13 @@ python3 draw.py
 4. **Notifications**: escribe una por assignment en `notifications`.
 5. **Excuses**: escribe excusas simuladas (5% de los titulares y 1% de los
    suplentes) en `excuses`.
+
+### 4.3 Ejecutar las consultas
+
+```bash
+./scripts/run-queries.sh                  # ejecuta dbcode/queries.js
+./scripts/run-queries.sh dbcode/otro.js   # ejecuta otro fichero
+```
 
 ---
 
@@ -132,7 +145,7 @@ Colecciones y campos alineados con el **UML** (inglés):
 | `Assignment` –HAS_NOTIFICATION→ `Notification` | `notifications.assignmentId` |
 | `Assignment` –HAS_EXCUSE→ `Excuse` | `excuses.assignmentId` |
 
-Índices clave (ver `schema.js`): único `drawId` en `draws`; **único**
+Índices clave (ver `dbcode/schema.js`): único `drawId` en `draws`; **único**
 `(drawId, role, type, order)` en `assignments` (evita cargos duplicados por mesa).
 
 ---

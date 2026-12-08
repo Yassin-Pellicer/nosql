@@ -1,0 +1,33 @@
+# ============================================================
+# Neo4j - instancia única (Community Edition)
+#  - SIN autenticación (entorno de laboratorio)
+#  - Base de datos por defecto: "elections"
+#  - Puerto 7474 (HTTP/Browser) y 7687 (Bolt)
+# ============================================================
+
+services:
+  neo4j:
+    image: neo4j:5
+    container_name: neo4j
+    restart: unless-stopped
+    ports:
+      - "7474:7474"
+      - "7687:7687"
+    environment:
+      # Sin contraseña: acceso directo desde el navegador y desde código.
+      NEO4J_AUTH: none
+      # La base de datos por defecto solo se fija en la primera inicialización.
+      NEO4J_initial_dbms_default__database: elections
+    volumes:
+      - neo4j_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "cypher-shell -d elections 'RETURN 1' >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  # Nombre explícito para conservar el volumen documentado en NEO4J.md
+  # (evita el prefijo "neo4j_" que añadiría docker compose).
+  neo4j_data:
+    name: neo4j_data

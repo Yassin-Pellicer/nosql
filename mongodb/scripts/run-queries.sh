@@ -4,18 +4,18 @@
 # rsElectoral sin tener que copiar ficheros al contenedor.
 #
 # Uso:
-#   ./run-queries.sh              # ejecuta queries.js
-#   ./run-queries.sh otro.js      # ejecuta otro fichero .js
+#   ./scripts/run-queries.sh              # ejecuta dbcode/queries.js
+#   ./scripts/run-queries.sh otro.js      # ejecuta otro fichero .js
 #
 # Requisitos:
-#   - Clúster levantado (docker compose up -d && ./init-cluster.sh)
-#   - Datos cargados (schema.js + draw.py)
+#   - Clúster levantado (docker compose up -d && ./scripts/init-cluster.sh)
+#   - Datos cargados (dbcode/schema.js + draw/draw.py)
 # ============================================================
 set -euo pipefail
 
-cd "$(dirname "$0")"
+cd "$(dirname "$0")/.."
 
-QUERIES_FILE="${1:-queries.js}"
+QUERIES_FILE="${1:-dbcode/queries.js}"
 CONTAINER="mongo1"
 URI="mongodb://localhost:27017,localhost:27018,localhost:27019,localhost:27020,localhost:27021,localhost:27022/draw_module?replicaSet=rsElectoral"
 
@@ -26,7 +26,7 @@ fi
 
 if [ "$(docker inspect -f '{{.State.Running}}' "$CONTAINER" 2>/dev/null || echo false)" != "true" ]; then
   echo "ERROR: el contenedor '$CONTAINER' no está en ejecución." >&2
-  echo "Levanta el clúster con: docker compose up -d && ./init-cluster.sh" >&2
+  echo "Levanta el clúster con: docker compose up -d && ./scripts/init-cluster.sh" >&2
   exit 1
 fi
 
