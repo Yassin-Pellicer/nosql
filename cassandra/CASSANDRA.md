@@ -64,6 +64,12 @@ docker compose up -d          # (optional) only creates the network
 The script takes a few minutes (6 sequential bootstraps). It applies
 `dbcode/schema.cql` at the end and prints the cluster status.
 
+> Startup tuning (lab only): `docker-compose.yml` sets
+> `-Dcassandra.ring_delay_ms=2000` and
+> `-Dcassandra.skip_wait_for_gossip_to_settle=0` to remove the default
+> 30 s ring delay and the 8 s gossip-settle rounds. The nodes are still
+> started sequentially to avoid concurrent token allocation.
+
 ---
 
 ## 4. Results simulation
