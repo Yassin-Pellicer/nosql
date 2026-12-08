@@ -8,8 +8,8 @@ from collections import Counter, defaultdict
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from cassandra.cluster import Cluster
-from cassandra.concurrent import execute_concurrent
+from cassandra.cluster import Cluster # type: ignore
+from cassandra.concurrent import execute_concurrent # type: ignore
 from neo4j import GraphDatabase
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -26,15 +26,15 @@ SEED = 20261129
 NOISE_SIGMA = 0.30
 
 TABLES = [
-    "candidacies",
-    "resultsByStation",
-    "resultsByMunicipality",
-    "resultsByProvince",
-    "resultsByCandidacy",
-    "resultsByVoteType",
-    "records",
-    "electoralMinutes",
-    "incidents",
+    "Candidacy",
+    "RecordByStation",
+    "RecordByMunicipality",
+    "RecordByProvince",
+    "RecordByCandidacy",
+    "VoteByType",
+    "Record",
+    "ElectoralMinute",
+    "Incident",
 ]
 
 INCIDENT_REASONS = [
@@ -55,9 +55,9 @@ def load_config(path):
     turnout = cfg.get("turnout", {"mean": 0.75, "std": 0.03})
     parties = cfg["parties"]
 
-    total_share = sum(p["share"] for p in parties)
+    total = sum(p["share"] for p in parties)
     for p in parties:
-        p["share"] = p["share"] / total_share
+        p["share"] /= total
 
     return process_id, election_date, turnout, parties
 
@@ -71,8 +71,7 @@ def get_stations(neo):
         "WHERE p.age >= 18 "
         "WITH ps, s, m, pr, count(p) AS eligible "
         "RETURN ps.stationId AS stationId, s.sectionId AS sectionId, "
-        "m.municipalityId AS municipalityId, pr.provinceId AS provinceId, "
-        "eligible "
+        "m.municipalityId AS municipalityId, pr.provinceId AS provinceId, eligible "
         "ORDER BY ps.stationId"
     )
     with neo.session(database=NEO4J_DB) as session:
@@ -80,47 +79,45 @@ def get_stations(neo):
 
 
 def allocate_votes(total, weights):
-    raw = [total * w for w in weights]
-    floors = [int(math.floor(x)) for x in raw]
+    floors = [int(math.floor(total * w)) for w in weights]
     remainder = total - sum(floors)
-    order = sorted(range(len(raw)), key=lambda i: raw[i] - floors[i], reverse=True)
+    order = sorted(
+        range(len(weights)), key=lambda i: total * weights[i] - floors[i], reverse=True
+    )
     for i in order[:remainder]:
         floors[i] += 1
     return floors
 
 
-def simulate_station(station, parties, cfg, census):
+def simulate_station(station, parties, turnout, census):
     rng = random.Random(f"{SEED}:{station['stationId']}")
 
-    turnout = min(0.95, max(0.45, rng.gauss(cfg["mean"], cfg["std"])))
-    total_votes = int(round(census * turnout))
+    rate = min(0.95, max(0.45, rng.gauss(turnout["mean"], turnout["std"])))
+    total_votes = int(round(census * rate))
     if total_votes <= 0:
         return None
 
-    weights = [max(p["share"], 1e-9) * math.exp(rng.gauss(0, NOISE_SIGMA)) for p in parties]
-    s = sum(weights)
-    weights = [w / s for w in weights]
+    weights = [
+        max(p["share"], 1e-9) * math.exp(rng.gauss(0, NOISE_SIGMA)) for p in parties
+    ]
+    total = sum(weights)
+    weights = [w / total for w in weights]
 
     counts = allocate_votes(total_votes, weights)
 
-    ballots = []
-    for idx, c in enumerate(counts):
-        ballots.extend([idx] * c)
+    ballots = [i for i, c in enumerate(counts) for _ in range(c)]
     rng.shuffle(ballots)
 
     start = station["_start"]
     cumulative = [0] * len(parties)
     records = []
-    batch = 0
-    for offset in range(0, len(ballots), 100):
-        batch += 1
+    for batch, offset in enumerate(range(0, len(ballots), 100), start=1):
         chunk = ballots[offset : offset + 100]
         when = min(start + timedelta(minutes=2 * batch), station["_end"])
-        for idx, bc in Counter(chunk).items():
-            cumulative[idx] += bc
+        for idx, n in Counter(chunk).items():
+            cumulative[idx] += n
             records.append(
                 {
-                    "station": station,
                     "candidacy": parties[idx],
                     "sequence": batch,
                     "scrutiny_date": when,
@@ -129,7 +126,7 @@ def simulate_station(station, parties, cfg, census):
                 }
             )
 
-    return counts, records, start, total_votes
+    return counts, records, total_votes
 
 
 def truncate_all(session):
@@ -140,72 +137,66 @@ def truncate_all(session):
 def prepare_statements(session):
     return {
         "candidacy": session.prepare(
-            f'INSERT INTO {KEYSPACE}."candidacies" '
-            '("processId", "candidacyId", "name", "acronym", "type") '
-            "VALUES (?, ?, ?, ?, ?)"
+            f'INSERT INTO {KEYSPACE}."Candidacy" '
+            '("processId", "candidacyId", "name", "acronym", "type") VALUES (?, ?, ?, ?, ?)'
         ),
         "stationResult": session.prepare(
-            f'INSERT INTO {KEYSPACE}."resultsByStation" '
+            f'INSERT INTO {KEYSPACE}."RecordByStation" '
             '("processId", "provinceId", "municipalityId", "stationId", '
             '"candidacyId", "votes", "scrutinyDate") VALUES (?, ?, ?, ?, ?, ?, ?)'
         ),
         "municipalityResult": session.prepare(
-            f'INSERT INTO {KEYSPACE}."resultsByMunicipality" '
-            '("processId", "provinceId", "municipalityId", "candidacyId", "votes") '
-            "VALUES (?, ?, ?, ?, ?)"
+            f'INSERT INTO {KEYSPACE}."RecordByMunicipality" '
+            '("processId", "provinceId", "municipalityId", "candidacyId", "votes") VALUES (?, ?, ?, ?, ?)'
         ),
         "provinceResult": session.prepare(
-            f'INSERT INTO {KEYSPACE}."resultsByProvince" '
-            '("processId", "provinceId", "candidacyId", "votes") '
-            "VALUES (?, ?, ?, ?)"
+            f'INSERT INTO {KEYSPACE}."RecordByProvince" '
+            '("processId", "provinceId", "candidacyId", "votes") VALUES (?, ?, ?, ?)'
         ),
         "candidacyResult": session.prepare(
-            f'INSERT INTO {KEYSPACE}."resultsByCandidacy" '
+            f'INSERT INTO {KEYSPACE}."RecordByCandidacy" '
             '("processId", "candidacyId", "provinceId", "municipalityId", '
             '"stationId", "votes") VALUES (?, ?, ?, ?, ?, ?)'
         ),
         "voteTypeResult": session.prepare(
-            f'INSERT INTO {KEYSPACE}."resultsByVoteType" '
-            '("processId", "type", "votes", "totalVotes", "percentage") '
-            "VALUES (?, ?, ?, ?, ?)"
+            f'INSERT INTO {KEYSPACE}."VoteByType" '
+            '("processId", "type", "votes", "totalVotes", "percentage") VALUES (?, ?, ?, ?, ?)'
         ),
         "record": session.prepare(
-            f'INSERT INTO {KEYSPACE}."records" '
-            '("processId", "provinceId", "municipalityId", "stationId", '
-            '"candidacyId", "recordId", "sequence", "scrutinyDate", '
-            '"totalVotes", "votes") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+            f'INSERT INTO {KEYSPACE}."Record" '
+            '("processId", "provinceId", "municipalityId", "stationId", "candidacyId", '
+            '"recordId", "sequence", "scrutinyDate", "totalVotes", "votes") '
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
         ),
         "minutes": session.prepare(
-            f'INSERT INTO {KEYSPACE}."electoralMinutes" '
+            f'INSERT INTO {KEYSPACE}."ElectoralMinute" '
             '("processId", "provinceId", "municipalityId", "stationId", '
             '"minuteId", "scrutinyDate", "receptionDate", "status", '
             '"documentHash", "version") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
         ),
         "incident": session.prepare(
-            f'INSERT INTO {KEYSPACE}."incidents" '
+            f'INSERT INTO {KEYSPACE}."Incident" '
             '("processId", "provinceId", "municipalityId", "stationId", '
-            '"incidentId", "description", "date", "status") '
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+            '"incidentId", "description", "date", "status") VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
         ),
     }
 
 
 def flush(session, stmt, rows, concurrency=64):
-    if not rows:
-        return
-    execute_concurrent(
-        session,
-        [(stmt, params) for params in rows],
-        concurrency=concurrency,
-        raise_on_first_error=True,
-    )
+    if rows:
+        execute_concurrent(
+            session,
+            [(stmt, params) for params in rows],
+            concurrency=concurrency,
+            raise_on_first_error=True,
+        )
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Simulate and load the scrutiny into Cassandra")
-    parser.add_argument("--reset", action="store_true", help="truncate tables first")
-    parser.add_argument("--limit", type=int, default=0, help="process only N stations")
-    parser.add_argument("--config", default=str(PARTIES_FILE), help="parties JSON path")
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--reset", action="store_true")
+    parser.add_argument("--limit", type=int, default=0)
+    parser.add_argument("--config", default=str(PARTIES_FILE))
     args = parser.parse_args()
 
     process_id, election_date, turnout, parties = load_config(args.config)
@@ -214,19 +205,12 @@ def main():
         for p in parties
     }
 
-    print(f"[0] Process {process_id}: {len(parties)} candidacies")
-    for p in parties:
-        print(f"    {p['acronym']:<8} {p['share']*100:6.2f}%  {p['name']}")
-
-    print("[1] Reading territorial structure from Neo4j...")
     neo = GraphDatabase.driver(NEO4J_URI, auth=None)
     stations = get_stations(neo)
     neo.close()
-    print(f"    {len(stations)} stations")
 
     if args.limit:
         stations = stations[: args.limit]
-        print(f"    limited to {len(stations)} stations")
 
     by_section = defaultdict(list)
     for st in stations:
@@ -242,22 +226,40 @@ def main():
     session = cluster.connect(KEYSPACE)
 
     if args.reset:
-        print("[2] Truncating tables...")
         truncate_all(session)
 
     stmts = prepare_statements(session)
+    flush(
+        session,
+        stmts["candidacy"],
+        [
+            (
+                process_id,
+                candidacy_ids[p["acronym"]],
+                p["name"],
+                p["acronym"],
+                p["type"],
+            )
+            for p in parties
+        ],
+    )
 
-    cand_rows = [
-        (process_id, candidacy_ids[p["acronym"]], p["name"], p["acronym"], p["type"])
-        for p in parties
-    ]
-    flush(session, stmts["candidacy"], cand_rows)
-
-    rows = {k: [] for k in ("stationResult", "record", "minutes", "incident")}
+    rows = {
+        k: []
+        for k in (
+            "stationResult",
+            "municipalityResult",
+            "provinceResult",
+            "candidacyResult",
+            "voteTypeResult",
+            "record",
+            "minutes",
+            "incident",
+        )
+    }
     mun_totals = defaultdict(lambda: [0] * len(parties))
     prov_totals = defaultdict(lambda: [0] * len(parties))
     national = [0] * len(parties)
-    total_emitted = 0
 
     window = timedelta(hours=3)
     for st in stations:
@@ -265,13 +267,11 @@ def main():
         st["_start"] = election_date + timedelta(minutes=rng.randint(0, 60))
         st["_end"] = election_date + window
 
-        result = simulate_station(
-            st, parties, {"mean": turnout["mean"], "std": turnout["std"]}, st["census"]
-        )
+        result = simulate_station(st, parties, turnout, st["census"])
         if result is None:
             continue
-        counts, records, scrutiny_date, total_votes = result
-        total_emitted += sum(counts)
+        counts, records, total_votes = result
+        scrutiny_date = st["_start"]
         prov = int(st["provinceId"])
         mun = int(st["municipalityId"])
 
@@ -287,25 +287,34 @@ def main():
             prov_totals[prov][idx] += votes
 
         for rec in records:
-            cid = candidacy_ids[rec["candidacy"]["acronym"]]
             rows["record"].append(
                 (
-                    process_id, prov, mun, st["stationId"], cid,
+                    process_id,
+                    prov,
+                    mun,
+                    st["stationId"],
+                    candidacy_ids[rec["candidacy"]["acronym"]],
                     uuid.uuid4(),
-                    rec["sequence"], rec["scrutiny_date"], rec["total_votes"], rec["votes"],
+                    rec["sequence"],
+                    rec["scrutiny_date"],
+                    rec["total_votes"],
+                    rec["votes"],
                 )
             )
 
-        doc_hash = hashlib.sha256(
-            f"{st['stationId']}|{total_votes}|{sum(counts)}".encode()
-        ).hexdigest()
         rows["minutes"].append(
             (
-                process_id, prov, mun, st["stationId"], uuid.uuid4(),
+                process_id,
+                prov,
+                mun,
+                st["stationId"],
+                uuid.uuid4(),
                 scrutiny_date,
                 scrutiny_date + timedelta(minutes=rng.randint(10, 120)),
                 "COMPUTED" if rng.random() < 0.9 else "RECEIVED",
-                doc_hash,
+                hashlib.sha256(
+                    f"{st['stationId']}|{total_votes}|{sum(counts)}".encode()
+                ).hexdigest(),
                 1,
             )
         )
@@ -313,7 +322,11 @@ def main():
         if rng.random() < 0.02:
             rows["incident"].append(
                 (
-                    process_id, prov, mun, st["stationId"], uuid.uuid4(),
+                    process_id,
+                    prov,
+                    mun,
+                    st["stationId"],
+                    uuid.uuid4(),
                     rng.choice(INCIDENT_REASONS),
                     election_date + timedelta(minutes=rng.randint(0, 180)),
                     "OPEN" if rng.random() < 0.5 else "RESOLVED",
@@ -323,45 +336,53 @@ def main():
     for (prov, mun), totals in mun_totals.items():
         for idx, votes in enumerate(totals):
             if votes > 0:
-                rows.setdefault("municipalityResult", []).append(
-                    (process_id, prov, mun, candidacy_ids[parties[idx]["acronym"]], votes)
+                rows["municipalityResult"].append(
+                    (
+                        process_id,
+                        prov,
+                        mun,
+                        candidacy_ids[parties[idx]["acronym"]],
+                        votes,
+                    )
                 )
     for prov, totals in prov_totals.items():
         for idx, votes in enumerate(totals):
             if votes > 0:
-                rows.setdefault("provinceResult", []).append(
+                rows["provinceResult"].append(
                     (process_id, prov, candidacy_ids[parties[idx]["acronym"]], votes)
                 )
-    for (process_id_, prov, mun, station_id, cid, votes, _) in rows["stationResult"]:
-        rows.setdefault("candidacyResult", []).append(
-            (process_id_, cid, prov, mun, station_id, votes)
-        )
+    for pid, prov, mun, station_id, cid, votes, _ in rows["stationResult"]:
+        rows["candidacyResult"].append((pid, cid, prov, mun, station_id, votes))
 
     total_votes = sum(national)
     for idx, party in enumerate(parties):
-        if party["type"] not in ("BLANK", "NULL"):
-            continue
-        votes = national[idx]
-        percentage = round(votes * 100.0 / total_votes, 2) if total_votes else 0.0
-        rows.setdefault("voteTypeResult", []).append(
-            (process_id, party["type"], votes, total_votes, percentage)
+        if party["type"] in ("BLANK", "NULL"):
+            rows["voteTypeResult"].append(
+                (
+                    process_id,
+                    party["type"],
+                    national[idx],
+                    total_votes,
+                    (
+                        round(national[idx] * 100.0 / total_votes, 2)
+                        if total_votes
+                        else 0.0
+                    ),
+                )
+            )
+
+    for key, data in rows.items():
+        flush(session, stmts[key], data)
+
+    summary = (
+        ", ".join(
+            f"{p['acronym']} {national[i] / total_votes * 100:.1f}%"
+            for i, p in enumerate(parties)
         )
-
-    print("[3] Inserting into Cassandra...")
-    for key in (
-        "stationResult", "municipalityResult", "provinceResult",
-        "candidacyResult", "voteTypeResult", "record", "minutes", "incident",
-    ):
-        flush(session, stmts[key], rows.get(key, []))
-        print(f"    {key}: {len(rows.get(key, []))} rows")
-
-    print("[4] Simulated national result:")
-    valid = sum(national)
-    for idx, p in enumerate(parties):
-        pct = national[idx] / valid * 100 if valid else 0
-        print(f"    {p['acronym']:<8} {national[idx]:>10,}  {pct:5.2f}%")
-    print(f"    {'TOTAL':<8} {valid:>10,} votes cast")
-    print(f"    stations processed: {len(stations)}")
+        if total_votes
+        else "no votes"
+    )
+    print(f"Simulated {len(stations)} stations, {total_votes:,} votes: {summary}")
 
     cluster.shutdown()
 

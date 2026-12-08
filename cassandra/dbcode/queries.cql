@@ -1,6 +1,6 @@
 SELECT "sequence", "scrutinyDate", "candidacyId", "recordId",
        "totalVotes", "votes"
-FROM electoral_system."records"
+FROM electoral_system."Record"
 WHERE "processId" = 'GE-2026-29N'
   AND "provinceId" = 46
   AND "municipalityId" = 46017
@@ -12,7 +12,7 @@ LIMIT 50;
 SELECT "stationId",
        MAX("sequence")     AS "lastBatch",
        MAX("scrutinyDate") AS "lastUpdate"
-FROM electoral_system."records"
+FROM electoral_system."Record"
 WHERE "processId" = 'GE-2026-29N'
   AND "provinceId" = 46
   AND "municipalityId" = 46017
@@ -20,7 +20,7 @@ GROUP BY "stationId";
 
 
 SELECT "municipalityId", SUM("votes") AS "totalVotes"
-FROM electoral_system."resultsByCandidacy"
+FROM electoral_system."RecordByCandidacy"
 WHERE "processId" = 'GE-2026-29N'
   AND "candidacyId" = 9b433a1f-00a5-5051-8a4b-4b628ce85376
   AND "provinceId" = 46
@@ -28,7 +28,7 @@ GROUP BY "municipalityId";
 
 
 SELECT "stationId", "status", "receptionDate", "documentHash", "version"
-FROM electoral_system."electoralMinutes"
+FROM electoral_system."ElectoralMinute"
 WHERE "processId" = 'GE-2026-29N'
   AND "provinceId" = 21
   AND "municipalityId" = 21050
@@ -37,7 +37,7 @@ ALLOW FILTERING;
 
 
 SELECT "stationId", "description", "date", "status"
-FROM electoral_system."incidents"
+FROM electoral_system."Incident"
 WHERE "processId" = 'GE-2026-29N'
   AND "provinceId" = 46
   AND "municipalityId" = 46250
@@ -46,7 +46,7 @@ ALLOW FILTERING;
 
 
 SELECT "candidacyId", SUM("votes") AS "totalVotes", COUNT(*) AS "stations"
-  FROM electoral_system."resultsByCandidacy"
+  FROM electoral_system."RecordByCandidacy"
   WHERE "processId" = 'GE-2026-29N'
   GROUP BY "candidacyId"
 ALLOW FILTERING;
@@ -56,5 +56,5 @@ SELECT "type" AS "voteType",
        "votes" AS "quantity",
        "totalVotes",
        "percentage"
-  FROM electoral_system."resultsByVoteType"
+  FROM electoral_system."VoteByType"
  WHERE "processId" = 'GE-2026-29N';

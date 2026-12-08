@@ -1,0 +1,33 @@
+@startuml ElectoralCluster
+top to bottom direction
+
+rectangle "Host" as Host
+
+component "cass1 :9042\nseed" as C1 #C0DD97
+component "cass2 :9043\nseed" as C2 #C0DD97
+component "cass3 :9044" as C3 #E1F5EE
+component "cass4 :9045" as C4 #E1F5EE
+component "cass5 :9046" as C5 #E1F5EE
+component "cass6 :9047" as C6 #E1F5EE
+
+Host --> C1 : CQL (any node, coordinator per request)
+
+C1 --> C2 : GOSSIP
+C2 --> C3
+C3 --> C4
+C4 --> C5
+C5 --> C6
+C6 --> C1
+
+C2 -[hidden]right- C3
+C3 -[hidden]right- C4
+C4 -[hidden]right- C5
+C5 -[hidden]right- C6
+
+note right of Host
+  Peer-to-peer ring (no primary)
+  RF = 6 · single DC (datacenter1)
+  seeds: cass1, cass2
+end note
+
+@enduml

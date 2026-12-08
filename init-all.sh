@@ -49,4 +49,4 @@ docker exec neo4j cypher-shell -d elections \
   "MATCH (n) RETURN count(n) AS nodes; MATCH ()-[r]->() RETURN count(r) AS relationships;"
 docker exec mongo1 mongosh "$MONGO_URI" --quiet --eval \
   'db.getCollectionNames().sort().forEach(c => print(c + ": " + db.getCollection(c).countDocuments()));'
-docker exec cass1 cqlsh -e 'SELECT COUNT(*) FROM electoral_system."resultsByStation";'
+docker exec cass1 cqlsh -e 'SELECT COUNT(*) FROM electoral_system."RecordByStation";'

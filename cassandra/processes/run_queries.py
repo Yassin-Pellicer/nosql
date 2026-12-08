@@ -2,7 +2,7 @@ import re
 import sys
 from pathlib import Path
 
-from cassandra.cluster import Cluster
+from cassandra.cluster import Cluster # type: ignore
 
 CONTACT_POINTS = ["127.0.0.1"]
 PORT = 9042
@@ -40,7 +40,7 @@ def parse_statements(text):
 
 def load_candidacies(session):
     rows = session.execute(
-        f'SELECT "candidacyId", "acronym" FROM {KEYSPACE}."candidacies"'
+        f'SELECT "candidacyId", "acronym" FROM {KEYSPACE}."Candidacy"'
     )
     return {row.candidacyId: row.acronym for row in rows}
 

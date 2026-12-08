@@ -1,6 +1,6 @@
 import sys
 
-from cassandra.cluster import Cluster
+from cassandra.cluster import Cluster # type: ignore
 
 CONTACT_POINTS = ["127.0.0.1"]
 PORT = 9042
@@ -8,16 +8,16 @@ KEYSPACE = "electoral_system"
 DEFAULT_PROCESS = "GE-2026-29N"
 
 TABLES = [
-    ("resultsByStation", "Station"),
-    ("resultsByMunicipality", "Municipality"),
-    ("resultsByProvince", "Province"),
-    ("resultsByCandidacy", "Candidacy"),
+    ("RecordByStation", "Station"),
+    ("RecordByMunicipality", "Municipality"),
+    ("RecordByProvince", "Province"),
+    ("RecordByCandidacy", "Candidacy"),
 ]
 
 
 def load_candidacies(session):
     rows = session.execute(
-        f'SELECT "candidacyId", "acronym" FROM {KEYSPACE}."candidacies"'
+        f'SELECT "candidacyId", "acronym" FROM {KEYSPACE}."Candidacy"'
     )
     return {row.candidacyId: row.acronym for row in rows}
 
