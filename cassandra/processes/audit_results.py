@@ -1,17 +1,3 @@
-"""
-audit_results.py — audita los resultados de cada partido cruzando las cuatro
-tablas de agregados de Cassandra.
-
-Para cada candidatura comprueba que el total de votos coincide en:
-  resultsByStation, resultsByMunicipality, resultsByProvince y resultsByCandidacy
-
-Uso:
-  python3 processes/audit_results.py                 # proceso GE-2026-29N
-  python3 processes/audit_results.py OTRO-PROCESO    # otro processId
-
-Requiere: pip install cassandra-driver
-"""
-
 import sys
 
 from cassandra.cluster import Cluster
@@ -78,8 +64,8 @@ def main():
             for table, label in TABLES
         }
 
-        print(f"== Auditoría de resultados del proceso {process_id} ==")
-        print(f"== Candidaturas: {', '.join(sorted(candidacies.values()))} ==\n")
+        print(f"Audit for process {process_id}")
+        print(f"Candidacies: {', '.join(sorted(candidacies.values()))}\n")
 
         headers = ["Party"] + [label for _, label in TABLES] + ["Check"]
         rows = []
@@ -98,7 +84,7 @@ def main():
 
         print_table(headers, rows, footer)
         print()
-        print("RESULTADO:", "AUDITORIA OK" if all_ok else "HAY DISCREPANCIAS")
+        print("RESULT:", "AUDIT OK" if all_ok else "MISMATCHES FOUND")
         return 0 if all_ok else 1
     finally:
         cluster.shutdown()

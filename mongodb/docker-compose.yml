@@ -1,12 +1,3 @@
-# ============================================================
-# MongoDB - Replica set "rsElectoral" (6 nodos) para el sorteo
-#  - mongo1..mongo5: nodos con datos y voto (mongo1 primario preferido)
-#  - mongo6: oculto, priority 0 y retrasado 1h (aislamiento de lecturas)
-#  - SIN autenticacion (entorno de laboratorio)
-#  - network_mode: host -> cada nodo escucha en un puerto localhost
-#    distinto (27017..27022), accesible directamente desde el host.
-# ============================================================
-
 services:
   mongo1:
     image: mongo:7.0

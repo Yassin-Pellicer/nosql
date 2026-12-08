@@ -1,11 +1,3 @@
-# ============================================================
-# Cassandra - clúster de 6 nodos (red bridge propia)
-#  - cass1..cass6: 6 nodos peer-to-peer, seeds cass1 y cass2
-#  - keyspace sistema_electoral con NetworkTopologyStrategy RF=6
-#  - CQL publicado en localhost:9042..9047 (cass1..cass6)
-#  - Sin autenticación (entorno de laboratorio)
-# ============================================================
-
 x-cassandra-common: &cassandra-common
   image: cassandra:4.1
   networks:
@@ -19,10 +11,6 @@ x-cassandra-common: &cassandra-common
     CASSANDRA_NUM_TOKENS: "16"
     MAX_HEAP_SIZE: 512M
     HEAP_NEWSIZE: 128M
-    # Laboratorio: reduce las esperas fijas de arranque/unión de Cassandra.
-    #  - ring_delay_ms=2000: en vez de 30 s esperando el anillo antes del bootstrap.
-    #  - skip_wait_for_gossip_to_settle=0: no espera rondas de 8 s de gossip.
-    # Ambos son seguros con arranque secuencial en localhost; no usar en producción.
     JVM_EXTRA_OPTS: "-Dcassandra.ring_delay_ms=2000 -Dcassandra.skip_wait_for_gossip_to_settle=0"
   healthcheck:
     test: ["CMD-SHELL", "cqlsh -e 'SELECT release_version FROM system.local' >/dev/null 2>&1"]

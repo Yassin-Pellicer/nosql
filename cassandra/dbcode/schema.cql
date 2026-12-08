@@ -1,36 +1,18 @@
--- ============================================================
--- Scrutiny module schema (Cassandra / keyspace: electoral_system)
---
--- Identifiers follow the UML (English, camelCase):
---   processId     TEXT  ElectionProcess.processId
---   stationId     TEXT  processId + municipalityId + sectionCode + stationCode
---   candidacyId   UUID  Candidacy.candidacyId (BLANK/NULL are pseudo-candidacies)
---   recordId      UUID  Record.recordId
---
--- Identifiers with uppercase letters are double-quoted so that Cassandra
--- preserves the exact UML casing.
---
--- Run against one node of the cluster:
---   cqlsh <ip-nodo-cassandra> 9042 -f schema.cql
--- ============================================================
-
 CREATE KEYSPACE IF NOT EXISTS electoral_system
 WITH replication = {
     'class': 'NetworkTopologyStrategy',
     'datacenter1': 6
 };
 
--- Candidacy (UML class Candidacy)
 CREATE TABLE IF NOT EXISTS electoral_system."candidacies" (
     "processId"      TEXT,
     "candidacyId"    UUID,
     "name"           TEXT,
     "acronym"        TEXT,
-    "type"           TEXT,   -- PARTY | BLANK | NULL
+    "type"           TEXT,
     PRIMARY KEY (("processId"), "candidacyId")
 );
 
--- Q1: final results of one polling station (votes per candidacy)
 CREATE TABLE IF NOT EXISTS electoral_system."resultsByStation" (
     "processId"      TEXT,
     "provinceId"     INT,
@@ -46,7 +28,6 @@ CREATE TABLE IF NOT EXISTS electoral_system."resultsByStation" (
     )
 );
 
--- Q2: municipality aggregate per candidacy
 CREATE TABLE IF NOT EXISTS electoral_system."resultsByMunicipality" (
     "processId"      TEXT,
     "provinceId"     INT,
@@ -59,7 +40,6 @@ CREATE TABLE IF NOT EXISTS electoral_system."resultsByMunicipality" (
     )
 );
 
--- Q3: province aggregate per candidacy
 CREATE TABLE IF NOT EXISTS electoral_system."resultsByProvince" (
     "processId"      TEXT,
     "provinceId"     INT,
@@ -68,7 +48,6 @@ CREATE TABLE IF NOT EXISTS electoral_system."resultsByProvince" (
     PRIMARY KEY (("processId", "provinceId"), "candidacyId")
 );
 
--- Q4: results of one candidacy across all polling stations
 CREATE TABLE IF NOT EXISTS electoral_system."resultsByCandidacy" (
     "processId"      TEXT,
     "candidacyId"    UUID,
@@ -84,9 +63,6 @@ CREATE TABLE IF NOT EXISTS electoral_system."resultsByCandidacy" (
     )
 );
 
--- Q6: incremental scrutiny progress (one record per candidacy and batch)
--- totalVotes = votes cast in the station (unopened ballots)
--- votes      = cumulative votes of the candidacy up to this batch
 CREATE TABLE IF NOT EXISTS electoral_system."records" (
     "processId"      TEXT,
     "provinceId"     INT,
@@ -107,7 +83,6 @@ CREATE TABLE IF NOT EXISTS electoral_system."records" (
     )
 );
 
--- Q5: electoral minutes received and their status
 CREATE TABLE IF NOT EXISTS electoral_system."electoralMinutes" (
     "processId"      TEXT,
     "provinceId"     INT,
@@ -126,7 +101,6 @@ CREATE TABLE IF NOT EXISTS electoral_system."electoralMinutes" (
     )
 );
 
--- Q7: incidents of one polling station
 CREATE TABLE IF NOT EXISTS electoral_system."incidents" (
     "processId"      TEXT,
     "provinceId"     INT,
@@ -143,10 +117,9 @@ CREATE TABLE IF NOT EXISTS electoral_system."incidents" (
     )
 );
 
--- Blank and null vote totals (pseudo-candidacies), used by Q7
 CREATE TABLE IF NOT EXISTS electoral_system."resultsByVoteType" (
     "processId"      TEXT,
-    "type"           TEXT,   -- BLANK | NULL
+    "type"           TEXT,
     "votes"          BIGINT,
     "totalVotes"     BIGINT,
     "percentage"     DOUBLE,

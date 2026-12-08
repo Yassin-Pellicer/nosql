@@ -1,11 +1,3 @@
-// ============================================================
-// Electoral System - Neo4j Graph Schema
-// Language: English
-// Neo4j 5.x / Cypher
-// ============================================================
-// ------------------------------------------------------------
-// 1. Uniqueness constraints
-// ------------------------------------------------------------
 
 CREATE CONSTRAINT institution_id_unique IF NOT EXISTS
 FOR (n:Institution) REQUIRE n.institutionId IS UNIQUE;
@@ -28,16 +20,11 @@ FOR (n:ElectoralSection) REQUIRE n.sectionId IS UNIQUE;
 CREATE CONSTRAINT polling_station_id_unique IF NOT EXISTS
 FOR (n:PollingStation) REQUIRE n.stationId IS UNIQUE;
 
-// ------------------------------------------------------------
-// 2. Create Nodes And Relations on a Top-Down approach
-// ------------------------------------------------------------
 
-// 2.1. INSTITUTION
 MERGE (institution:Institution { institutionId: 'I001' })
   SET institution.name = 'Spain',
       institution.type = 'Government';
 
-// 2.2. ELECTION PROCESS
 MERGE (election:ElectionProcess { processId: 'GE-2026-29N' })
   SET election.name     = '29N General Elections',
       election.type     = 'General Elections',
@@ -45,12 +32,10 @@ MERGE (election:ElectionProcess { processId: 'GE-2026-29N' })
       election.dateCall = date('2026-10-05'),
       election.status   = 'SCHEDULED';
 
-// Connect institution and election
 MATCH (institution:Institution { institutionId: 'I001' })
 MATCH (election:ElectionProcess { processId: 'GE-2026-29N' })
 MERGE (institution)-[:ORGANIZES]->(election);
 
-// 2.3. PROVINCES
 UNWIND [
   { provinceId: '01', name: 'Araba/Álava' },
   { provinceId: '02', name: 'Albacete' },
@@ -102,15 +87,12 @@ UNWIND [
   { provinceId: '48', name: 'Bizkaia' },
   { provinceId: '49', name: 'Zamora' },
   { provinceId: '50', name: 'Zaragoza' },
-  // Autonomous cities
   { provinceId: '51', name: 'Ceuta' },
   { provinceId: '52', name: 'Melilla' }
 ] AS provinceData
 MERGE (p:Province { provinceId: provinceData.provinceId })
   SET p.name = provinceData.name;
   
-// 2.4. MUNICIPALITIES
-// Municipalities (10 Top populated per Province)
 UNWIND [
   {
     municipalityId: '01059',
@@ -2630,14 +2612,10 @@ WITH m, municipalities
 MATCH (p:Province { provinceId: left(municipalities.municipalityId, 2) })
 MERGE (m)-[:BELONGS_TO]->(p);
 
-// Link All Municipalities to The Election
 MATCH (election:ElectionProcess { processId: 'GE-2026-29N' })
 MATCH (m:Municipality)
 MERGE (m)-[:PARTICIPATES_IN]->(election);
 
-// 2.5. ELECTORAL SECTIONS (1 per 1000 inhabitants, ceil)
-// sectionId embeds processId so that the same physical section/station in
-// different election processes does not collide.
 MATCH (election:ElectionProcess { processId: 'GE-2026-29N' })
 WITH 1000 AS peoplePerSection, election.processId AS processId
 MATCH (m:Municipality)
@@ -2651,15 +2629,12 @@ MERGE (section:ElectoralSection { sectionId: sectionId })
   SET section.code = sectionCode
 MERGE (m)-[:CONTAINS]->(section);
 
-// 2.6. PEOPLE (real population has been scaled down (by 2 orders of magnitude), split across the sections)
 MATCH (m:Municipality)-[:CONTAINS]->(s:ElectoralSection)
 WITH m, s ORDER BY s.sectionId
 WITH m, collect(s) AS sections, toInteger(round(m.population / 100.0)) AS total
-// Random weight per section between 0.8 and 1.2
 WITH sections, total, [x IN sections | 0.8 + rand() * 0.4] AS w
 WITH sections, total, w, reduce(t = 0.0, x IN w | t + x) AS W,
   reduce(acc = [], x IN w | acc + [coalesce(last(acc), 0.0) + x]) AS cum
-// Cumulative boundaries guarantee the section counts sum exactly to total
 WITH sections, [i IN range(0, size(w) - 1) |
     toInteger(round(total * cum[i] / W))
     - CASE WHEN i = 0 THEN 0 ELSE toInteger(round(total * cum[i - 1] / W)) END
@@ -2693,7 +2668,6 @@ WITH s,
   'Soler','Ferrer','Vidal','Roca','Puig','Pons','Bosch','Costa','Llopis','Segura','Sierra',
   'Aguirre','Etxeberria','Urrutia','Goikoetxea','Larrañaga','Ochoa','Zabala','Bravo','Mendizábal'] AS surnames
 WITH s, names, surnames,
-  // Age distribution: 6-17 (7%), 18-24 (8%), 25-55 (55%), 56-70 (18%), 71-99 (12%)
   CASE
     WHEN ageBucket < 0.07 THEN 6  + toInteger(ageOffset * 12)
     WHEN ageBucket < 0.15 THEN 18 + toInteger(ageOffset * 7)
@@ -2710,10 +2684,6 @@ CREATE (p:Person {
 })
 CREATE (p)-[:REGISTERED_IN]->(s);
 
-// 2.7. POLLING STATIONS (1 to 3 per Electoral Section, depending on the
-// eligible population: fewer than 18 -> 1, fewer than 27 -> 2, else 3).
-// This guarantees that each section always has enough eligible people to
-// fill every one of its tables with 9 distinct members.
 MATCH (s:ElectoralSection)
 OPTIONAL MATCH (s)<-[:REGISTERED_IN]-(p:Person)
   WHERE p.age >= 18
@@ -2730,9 +2700,6 @@ MERGE (station:PollingStation { stationId: s.sectionId + stationCode })
   SET station.code = stationCode
 MERGE (s)-[:CONTAINS]->(station);
 
-// ------------------------------------------------------------
-// 3. Easter Egg! (Cameo del autor)
-// ------------------------------------------------------------
 MATCH (s:ElectoralSection { sectionId: 'GE-2026-29N460170001' })
 MERGE (p:Person { name: 'Yassin', surname1: 'Pellicer', surname2: 'Lamla' })
   ON CREATE SET p.personId = randomUUID(),

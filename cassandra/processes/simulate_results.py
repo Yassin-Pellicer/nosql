@@ -1,32 +1,3 @@
-"""
-=====================================================================
- simulate_results.py — Simulación del escrutinio para Cassandra
-=====================================================================
-Lee `parties.json`, obtiene de Neo4j la estructura territorial (mesas,
-secciones, municipios, provincias y censo elegible) y simula los
-resultados de las elecciones:
-
-  - reparte los votos por mesa con porcentajes pseudoaleatorios
-    (participación ~ N(mean, std) y ruido por partido),
-  - emite records incrementales cada 100 votos (votes acumulado),
-  - materializa los resultados por mesa, municipio, provincia y
-    candidatura,
-  - resume los votos en blanco y nulos con su porcentaje,
-  - genera un acta por mesa y algunas incidencias.
-
-El reparto es determinista por mesa (semilla = stationId), por lo que
-reejecutar el script reproduce exactamente los mismos resultados.
-
-Dependencias:
-  pip install cassandra-driver neo4j
-
-Uso:
-  python3 processes/simulate_results.py                 # todas las mesas
-  python3 processes/simulate_results.py --reset         # vacía y recarga
-  python3 processes/simulate_results.py --limit 20      # solo 20 mesas (prueba)
-=====================================================================
-"""
-
 import argparse
 import hashlib
 import json
@@ -34,11 +5,11 @@ import math
 import random
 import uuid
 from collections import Counter, defaultdict
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from pathlib import Path
 
-from cassandra.cluster import Cluster # type: ignore
-from cassandra.concurrent import execute_concurrent # type: ignore
+from cassandra.cluster import Cluster
+from cassandra.concurrent import execute_concurrent
 from neo4j import GraphDatabase
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -52,7 +23,7 @@ CASSANDRA_PORT = 9042
 KEYSPACE = "electoral_system"
 
 SEED = 20261129
-NOISE_SIGMA = 0.30  # ruido lognormal por partido y mesa
+NOISE_SIGMA = 0.30
 
 TABLES = [
     "candidacies",
@@ -75,9 +46,6 @@ INCIDENT_REASONS = [
 ]
 
 
-# ---------------------------------------------------------------------
-# Entrada
-# ---------------------------------------------------------------------
 def load_config(path):
     with open(path, encoding="utf-8") as f:
         cfg = json.load(f)
@@ -87,7 +55,6 @@ def load_config(path):
     turnout = cfg.get("turnout", {"mean": 0.75, "std": 0.03})
     parties = cfg["parties"]
 
-    # Normaliza los shares para que sumen 1.
     total_share = sum(p["share"] for p in parties)
     for p in parties:
         p["share"] = p["share"] / total_share
@@ -112,11 +79,7 @@ def get_stations(neo):
         return [dict(r) for r in session.run(query)]
 
 
-# ---------------------------------------------------------------------
-# Simulación
-# ---------------------------------------------------------------------
 def allocate_votes(total, weights):
-    """Reparte `total` votos enteros según `weights` (método del resto mayor)."""
     raw = [total * w for w in weights]
     floors = [int(math.floor(x)) for x in raw]
     remainder = total - sum(floors)
@@ -127,7 +90,6 @@ def allocate_votes(total, weights):
 
 
 def simulate_station(station, parties, cfg, census):
-    """Devuelve (counts, records, scrutiny_date, total_votes)."""
     rng = random.Random(f"{SEED}:{station['stationId']}")
 
     turnout = min(0.95, max(0.45, rng.gauss(cfg["mean"], cfg["std"])))
@@ -135,14 +97,12 @@ def simulate_station(station, parties, cfg, census):
     if total_votes <= 0:
         return None
 
-    # Ruido lognormal por partido + normalización.
     weights = [max(p["share"], 1e-9) * math.exp(rng.gauss(0, NOISE_SIGMA)) for p in parties]
     s = sum(weights)
     weights = [w / s for w in weights]
 
     counts = allocate_votes(total_votes, weights)
 
-    # Orden de recuento de las papeletas (barajado determinista).
     ballots = []
     for idx, c in enumerate(counts):
         ballots.extend([idx] * c)
@@ -155,10 +115,7 @@ def simulate_station(station, parties, cfg, census):
     for offset in range(0, len(ballots), 100):
         batch += 1
         chunk = ballots[offset : offset + 100]
-        when = min(
-            start + timedelta(minutes=2 * batch),
-            station["_end"],
-        )
+        when = min(start + timedelta(minutes=2 * batch), station["_end"])
         for idx, bc in Counter(chunk).items():
             cumulative[idx] += bc
             records.append(
@@ -175,9 +132,6 @@ def simulate_station(station, parties, cfg, census):
     return counts, records, start, total_votes
 
 
-# ---------------------------------------------------------------------
-# Persistencia
-# ---------------------------------------------------------------------
 def truncate_all(session):
     for table in TABLES:
         session.execute(f'TRUNCATE {KEYSPACE}."{table}"')
@@ -247,14 +201,11 @@ def flush(session, stmt, rows, concurrency=64):
     )
 
 
-# ---------------------------------------------------------------------
-# Main
-# ---------------------------------------------------------------------
 def main():
-    parser = argparse.ArgumentParser(description="Simula y carga el escrutinio en Cassandra")
-    parser.add_argument("--reset", action="store_true", help="vacía las tablas antes de cargar")
-    parser.add_argument("--limit", type=int, default=0, help="procesa solo N mesas (prueba)")
-    parser.add_argument("--config", default=str(PARTIES_FILE), help="ruta del JSON de partidos")
+    parser = argparse.ArgumentParser(description="Simulate and load the scrutiny into Cassandra")
+    parser.add_argument("--reset", action="store_true", help="truncate tables first")
+    parser.add_argument("--limit", type=int, default=0, help="process only N stations")
+    parser.add_argument("--config", default=str(PARTIES_FILE), help="parties JSON path")
     args = parser.parse_args()
 
     process_id, election_date, turnout, parties = load_config(args.config)
@@ -263,21 +214,20 @@ def main():
         for p in parties
     }
 
-    print(f"[0] Proceso {process_id}: {len(parties)} candidaturas")
+    print(f"[0] Process {process_id}: {len(parties)} candidacies")
     for p in parties:
         print(f"    {p['acronym']:<8} {p['share']*100:6.2f}%  {p['name']}")
 
-    print("[1] Leyendo la estructura territorial de Neo4j...")
+    print("[1] Reading territorial structure from Neo4j...")
     neo = GraphDatabase.driver(NEO4J_URI, auth=None)
     stations = get_stations(neo)
     neo.close()
-    print(f"    {len(stations)} mesas")
+    print(f"    {len(stations)} stations")
 
     if args.limit:
         stations = stations[: args.limit]
-        print(f"    limitado a {len(stations)} mesas")
+        print(f"    limited to {len(stations)} stations")
 
-    # Censo por mesa: reparte los elegibles de la sección entre sus mesas.
     by_section = defaultdict(list)
     for st in stations:
         by_section[st["sectionId"]].append(st)
@@ -292,28 +242,24 @@ def main():
     session = cluster.connect(KEYSPACE)
 
     if args.reset:
-        print("[2] Vaciando tablas...")
+        print("[2] Truncating tables...")
         truncate_all(session)
 
     stmts = prepare_statements(session)
 
-    # Candidacies
     cand_rows = [
         (process_id, candidacy_ids[p["acronym"]], p["name"], p["acronym"], p["type"])
         for p in parties
     ]
     flush(session, stmts["candidacy"], cand_rows)
 
-    # Simulación
-    rows = {k: [] for k in (
-        "stationResult", "record", "minutes", "incident",
-    )}
+    rows = {k: [] for k in ("stationResult", "record", "minutes", "incident")}
     mun_totals = defaultdict(lambda: [0] * len(parties))
     prov_totals = defaultdict(lambda: [0] * len(parties))
     national = [0] * len(parties)
     total_emitted = 0
 
-    window = timedelta(hours=3)  # 20:00 - 23:00
+    window = timedelta(hours=3)
     for st in stations:
         rng = random.Random(f"{SEED}:timing:{st['stationId']}")
         st["_start"] = election_date + timedelta(minutes=rng.randint(0, 60))
@@ -345,12 +291,11 @@ def main():
             rows["record"].append(
                 (
                     process_id, prov, mun, st["stationId"], cid,
-                    uuid.uuid4(),  # recordId
+                    uuid.uuid4(),
                     rec["sequence"], rec["scrutiny_date"], rec["total_votes"], rec["votes"],
                 )
             )
 
-        # Electoral minutes
         doc_hash = hashlib.sha256(
             f"{st['stationId']}|{total_votes}|{sum(counts)}".encode()
         ).hexdigest()
@@ -365,7 +310,6 @@ def main():
             )
         )
 
-        # Incidencias (~2% de las mesas)
         if rng.random() < 0.02:
             rows["incident"].append(
                 (
@@ -376,7 +320,6 @@ def main():
                 )
             )
 
-    # Agregados
     for (prov, mun), totals in mun_totals.items():
         for idx, votes in enumerate(totals):
             if votes > 0:
@@ -389,13 +332,11 @@ def main():
                 rows.setdefault("provinceResult", []).append(
                     (process_id, prov, candidacy_ids[parties[idx]["acronym"]], votes)
                 )
-    # Resultados por candidatura (una fila por candidatura y mesa)
     for (process_id_, prov, mun, station_id, cid, votes, _) in rows["stationResult"]:
         rows.setdefault("candidacyResult", []).append(
             (process_id_, cid, prov, mun, station_id, votes)
         )
 
-    # Resumen de votos en blanco y nulos para la consulta Q7.
     total_votes = sum(national)
     for idx, party in enumerate(parties):
         if party["type"] not in ("BLANK", "NULL"):
@@ -406,22 +347,21 @@ def main():
             (process_id, party["type"], votes, total_votes, percentage)
         )
 
-    print("[3] Insertando en Cassandra...")
+    print("[3] Inserting into Cassandra...")
     for key in (
         "stationResult", "municipalityResult", "provinceResult",
         "candidacyResult", "voteTypeResult", "record", "minutes", "incident",
     ):
         flush(session, stmts[key], rows.get(key, []))
-        print(f"    {key}: {len(rows.get(key, []))} filas")
+        print(f"    {key}: {len(rows.get(key, []))} rows")
 
-    # Resumen nacional
-    print("[4] Resultado nacional simulado:")
+    print("[4] Simulated national result:")
     valid = sum(national)
     for idx, p in enumerate(parties):
         pct = national[idx] / valid * 100 if valid else 0
         print(f"    {p['acronym']:<8} {national[idx]:>10,}  {pct:5.2f}%")
-    print(f"    {'TOTAL':<8} {valid:>10,} votos emitidos")
-    print(f"    mesas procesadas: {len(stations)}")
+    print(f"    {'TOTAL':<8} {valid:>10,} votes cast")
+    print(f"    stations processed: {len(stations)}")
 
     cluster.shutdown()
 

@@ -1,14 +1,3 @@
-"""
-run_queries.py — ejecuta las consultas de queries.cql contra Cassandra y
-muestra cada resultado con su título.
-
-Uso:
-  python3 processes/run_queries.py                 # ejecuta dbcode/queries.cql
-  python3 processes/run_queries.py otro.cql        # ejecuta otro fichero
-
-Requiere: pip install cassandra-driver   (ya instalado en el laboratorio)
-"""
-
 import re
 import sys
 from pathlib import Path
@@ -24,7 +13,6 @@ QUERIES_FILE = BASE_DIR.parent / "dbcode" / "queries.cql"
 
 
 def parse_statements(text):
-    """Devuelve [(título, sentencia CQL), ...] a partir del fichero .cql."""
     statements = []
     comments = []
     buf = []
@@ -51,7 +39,6 @@ def parse_statements(text):
 
 
 def load_candidacies(session):
-    """Devuelve {candidacyId (UUID): acronym} para mostrar nombres legibles."""
     rows = session.execute(
         f'SELECT "candidacyId", "acronym" FROM {KEYSPACE}."candidacies"'
     )
@@ -81,7 +68,7 @@ def print_rows(rows, candidacy_names):
     for row in data:
         print(" | ".join(v.ljust(w) for v, w in zip(row, widths)))
     print(line)
-    print(f"({len(data)} filas)")
+    print(f"({len(data)} rows)")
 
 
 def main():
@@ -90,35 +77,33 @@ def main():
         query_file = (Path.cwd() / query_file).resolve()
 
     if not query_file.exists():
-        print(f"ERROR: no existe el fichero '{query_file}'.", file=sys.stderr)
+        print(f"ERROR: file not found '{query_file}'", file=sys.stderr)
         return 1
 
     statements = parse_statements(query_file.read_text(encoding="utf-8"))
     if not statements:
-        print("ERROR: no se encontraron consultas en el fichero.", file=sys.stderr)
+        print("ERROR: no queries found", file=sys.stderr)
         return 1
 
     cluster = Cluster(CONTACT_POINTS, port=PORT)
     session = cluster.connect(KEYSPACE)
     candidacy_names = load_candidacies(session)
 
-    print(f"== Ejecutando '{query_file.name}' contra {KEYSPACE} ({len(statements)} consultas) ==")
+    print(f"Running '{query_file.name}' against {KEYSPACE} ({len(statements)} queries)")
     if candidacy_names:
-        lookup = ", ".join(sorted(candidacy_names.values()))
-        print(f"== Candidaturas: {lookup} ==")
+        print(f"Candidacies: {', '.join(sorted(candidacy_names.values()))}")
 
     try:
         for index, (title, stmt) in enumerate(statements, start=1):
             print(f"\n== {index}. {title} ==")
             try:
                 print_rows(session.execute(stmt), candidacy_names)
-            except Exception as exc:  # noqa: BLE001
-                print(f"ERROR en la consulta {index}: {exc}", file=sys.stderr)
+            except Exception as exc:
+                print(f"ERROR in query {index}: {exc}", file=sys.stderr)
                 return 1
     finally:
         cluster.shutdown()
 
-    print("\n== Fin.")
     return 0
 
 

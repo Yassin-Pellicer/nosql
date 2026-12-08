@@ -5,10 +5,7 @@ const STATION =
 const PROCESS =
   (d.draws.findOne({}, { processId: 1 }) || {}).processId || "GE-2026-29N";
 
-// ------------------------------------------------------------
-// 1. Composición de una mesa: titulares y suplentes con nombre
-// ------------------------------------------------------------
-print(`\n== 1. Composición de la mesa ${STATION} ==`);
+print(`\n== 1. Station ${STATION} composition ==`);
 d.assignments
   .aggregate([
     { $match: { stationId: STATION } },
@@ -30,24 +27,15 @@ d.assignments
         order: 1,
         status: 1,
         personId: 1,
-        nombre: {
-          $concat: [
-            "$person.name",
-            " ",
-            "$person.surname1",
-            " ",
-            "$person.surname2",
-          ],
+        name: {
+          $concat: ["$person.name", " ", "$person.surname1", " ", "$person.surname2"],
         },
       },
     },
   ])
   .forEach(printjson);
 
-// ------------------------------------------------------------
-// 2. Sorteos de un proceso electoral con sus datos de auditoría
-// ------------------------------------------------------------
-print(`\n== 2. Sorteos del proceso ${PROCESS} (primeros 10) ==`);
+print(`\n== 2. Draws of process ${PROCESS} (first 10) ==`);
 d.draws
   .find(
     { processId: PROCESS },
@@ -66,10 +54,7 @@ d.draws
   .limit(10)
   .forEach(printjson);
 
-// ------------------------------------------------------------
-// 3. Excusas pendientes con la persona y la mesa afectadas
-// ------------------------------------------------------------
-print("\n== 3. Excusas pendientes (últimas 10) ==");
+print("\n== 3. Pending excuses (last 10) ==");
 d.excuses
   .aggregate([
     { $match: { status: "PENDING" } },
@@ -103,53 +88,37 @@ d.excuses
         role: "$assignment.role",
         type: "$assignment.type",
         personId: "$assignment.personId",
-        nombre: {
-          $concat: ["$person.name", " ", "$person.surname1"],
-        },
+        name: { $concat: ["$person.name", " ", "$person.surname1"] },
       },
     },
   ])
   .forEach(printjson);
 
-// ------------------------------------------------------------
-// 4. Tipos de excusas: recuento por motivo, con cuántas siguen
-//    pendientes y su porcentaje sobre el total de excusas.
-// ------------------------------------------------------------
-print("\n== 4. Excusas por tipo (motivo) ==");
-const totalExcusas = d.excuses.countDocuments();
-const porTipo = d.excuses
+print("\n== 4. Excuses by reason ==");
+const totalExcuses = d.excuses.countDocuments();
+const byReason = d.excuses
   .aggregate([
     {
       $group: {
         _id: "$reason",
         total: { $sum: 1 },
-        pendientes: {
-          $sum: { $cond: [{ $eq: ["$status", "PENDING"] }, 1, 0] },
-        },
+        pending: { $sum: { $cond: [{ $eq: ["$status", "PENDING"] }, 1, 0] } },
       },
     },
     { $sort: { total: -1, _id: 1 } },
     {
       $project: {
         _id: 0,
-        motivo: "$_id",
+        reason: "$_id",
         total: 1,
-        pendientes: 1,
-        porcentaje: {
-          $round: [
-            {
-              $multiply: [
-                { $divide: ["$total", Math.max(totalExcusas, 1)] },
-                100,
-              ],
-            },
-            2,
-          ],
+        pending: 1,
+        percentage: {
+          $round: [{ $multiply: [{ $divide: ["$total", Math.max(totalExcuses, 1)] }, 100] }, 2],
         },
       },
     },
   ])
   .toArray();
 
-print(`Total de excusas: ${totalExcusas}`);
-for (const tipo of porTipo) printjson(tipo);
+print(`Total excuses: ${totalExcuses}`);
+for (const row of byReason) printjson(row);
