@@ -66,6 +66,7 @@
 
 % Columnas de tabla alineadas a la izquierda (evita underfull boxes)
 \newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{C}[1]{>{\centering\arraybackslash}p{#1}}
 
 % Legibilidad de tablas
 \renewcommand{\arraystretch}{1.25}
@@ -215,7 +216,7 @@ las juntas y las mesas son las que validan, recuentan y permiten la gestión de 
 La Administración electoral, por otro lado supervisa el proceso, audita los resultados y 
 genera el sorteo.\newline
 
-\begin{longtable}{|L{0.24\textwidth}|L{0.68\textwidth}|}
+\begin{longtable}{|L{0.335\textwidth}|L{0.615\textwidth}|}
 \caption{Actores y fuentes de información.}\label{tab:actores}\\ \hline
 \textbf{Actor o fuente} & \textbf{Información que aporta o consume} \\ \hline
 \endhead
@@ -329,7 +330,7 @@ continuación se detallan los requisitos funcionales de cada motor.
 
 \vspace{0.4cm}
 \textbf{Neo4j: información estática y centralizada}
-\begin{longtable}{|L{0.10\textwidth}|L{0.82\textwidth}|}
+\begin{longtable}{|L{0.103\textwidth}|L{0.847\textwidth}|}
 \caption{Requisitos funcionales de Neo4j.}\label{tab:rf-neo4j}\\ \hline
 \textbf{ID} & \textbf{Requisito} \\ \hline
 \endhead
@@ -343,7 +344,7 @@ institución--municipio--sección--mesa. \\ \hline
 \end{longtable}
 
 \textbf{MongoDB: sorteo, auditoría y asignaciones}
-\begin{longtable}{|L{0.10\textwidth}|L{0.82\textwidth}|}
+\begin{longtable}{|L{0.103\textwidth}|L{0.847\textwidth}|}
 \caption{Requisitos funcionales de MongoDB.}\label{tab:rf-mongodb}\\ \hline
 \textbf{ID} & \textbf{Requisito} \\ \hline
 \endhead
@@ -357,7 +358,7 @@ la población y hash del resultado. \\ \hline
 \end{longtable}
 
 \textbf{Cassandra: escrutinio}
-\begin{longtable}{|L{0.10\textwidth}|L{0.82\textwidth}|}
+\begin{longtable}{|L{0.103\textwidth}|L{0.847\textwidth}|}
 \caption{Requisitos funcionales de Cassandra.}\label{tab:rf-cassandra}\\ \hline
 \textbf{ID} & \textbf{Requisito} \\ \hline
 \endhead
@@ -369,7 +370,7 @@ servir los agregados para los paneles. \\ \hline
 \end{longtable}
 \newpage
 \subsection{Requisitos no funcionales}
-\begin{longtable}{|L{0.10\textwidth}|L{0.17\textwidth}|L{0.65\textwidth}|}
+\begin{longtable}{|L{0.101\textwidth}|L{0.172\textwidth}|L{0.657\textwidth}|}
 \caption{Requisitos no funcionales del backend de datos.}\label{tab:rnf}\\ \hline
 \textbf{ID} & \textbf{Motor} & \textbf{Requisito} \\ \hline
 \endhead
@@ -403,7 +404,7 @@ relaciones.
 Contiene las entidades estáticas y centralizadas que participan en la votación y
 que constituyen la estructura territorial del proceso.
 
-\begin{longtable}{|L{0.22\textwidth}|L{0.66\textwidth}|}
+\begin{longtable}{|L{0.2375\textwidth}|L{0.7125\textwidth}|}
 \caption{Entidades del dominio electoral.}\label{tab:dominio-electoral}\\ \hline
 \textbf{Entidad} & \textbf{Atributos principales} \\ \hline
 \endhead
@@ -423,7 +424,7 @@ que constituyen la estructura territorial del proceso.
 
 \end{longtable}
 
-\begin{longtable}{|L{0.32\textwidth}|L{0.60\textwidth}|}
+\begin{longtable}{|L{0.330\textwidth}|L{0.620\textwidth}|}
 \caption{Relaciones del dominio electoral.}\label{tab:rel-dominio-electoral}\\ \hline
 \textbf{Relación} & \textbf{Multiplicidad y significado} \\ \hline
 \endfirsthead
@@ -462,7 +463,7 @@ pertenecen.
 Contiene las entidades del sorteo, su auditoría y las asignaciones de miembros
 de mesa.
 
-\begin{longtable}{|L{0.22\textwidth}|L{0.66\textwidth}|}
+\begin{longtable}{|L{0.2375\textwidth}|L{0.7125\textwidth}|}
 \caption{Entidades del módulo de sorteos.}\label{tab:dominio-sorteos}\\ \hline
 \textbf{Entidad} & \textbf{Atributos principales} \\ \hline
 \endhead
@@ -479,7 +480,7 @@ de mesa.
 
 \end{longtable}
 
-\begin{longtable}{|L{0.32\textwidth}|L{0.60\textwidth}|}
+\begin{longtable}{|L{0.330\textwidth}|L{0.620\textwidth}|}
 \caption{Relaciones del módulo de sorteos.}\label{tab:rel-dominio-sorteos}\\ \hline
 \textbf{Relación} & \textbf{Multiplicidad y significado} \\ \hline
 \endfirsthead
@@ -518,7 +519,7 @@ votos contados se emite un \texttt{Record} por cada candidatura que haya
 recibido votos en ese lote. El campo \texttt{votes} es acumulado: incluye los
 votos procesados en los lotes anteriores.
 
-\begin{longtable}{|L{0.22\textwidth}|L{0.66\textwidth}|}
+\begin{longtable}{|L{0.2375\textwidth}|L{0.7125\textwidth}|}
 \caption{Entidades del módulo de escrutinio.}\label{tab:dominio-escrutinio}\\ \hline
 \textbf{Entidad} & \textbf{Atributos principales} \\ \hline
 \endhead
@@ -540,12 +541,14 @@ Las candidaturas incluyen dos pseudo-candidaturas, \textbf{EN BLANCO} y
 de recuento sin alterar el modelo. El atributo \texttt{type} las distingue de
 las candidaturas de partido (\texttt{PARTY}, \texttt{BLANK}, \texttt{NULL}).
 
-No se modela una entidad de resultado por candidatura y mesa: al ser
-\texttt{votes} acumulado, el resultado de una candidatura en una mesa es
-directamente su \texttt{Record} de mayor \texttt{sequence} para esa mesa. Así se
-evita duplicar la misma información en dos entidades.
+No se modela en el UML una entidad de resultado por candidatura y mesa: al ser
+\texttt{votes} acumulado, el resultado de una candidatura en una mesa se deriva
+directamente de su \texttt{Record} de mayor \texttt{sequence} para esa mesa. En
+la implementación, ese resultado se materializa en el agregado
+\texttt{StationResult} para evitar recalcularlo en cada consulta, sin
+convertirlo en una entidad del dominio.
 
-\begin{longtable}{|L{0.32\textwidth}|L{0.60\textwidth}|}
+\begin{longtable}{|L{0.330\textwidth}|L{0.620\textwidth}|}
 \caption{Relaciones del módulo de escrutinio.}\label{tab:rel-dominio-escrutinio}\\ \hline
 \textbf{Relación} & \textbf{Multiplicidad y significado} \\ \hline
 \endhead
@@ -580,7 +583,7 @@ tres módulos del sistema: dominio electoral (Neo4j), módulo de sorteos
 La división no es arbitraria: cada motor se elige por la forma de los datos y
 por el patrón de acceso dominante.
 
-\begin{longtable}{|L{0.18\textwidth}|L{0.30\textwidth}|L{0.44\textwidth}|}
+\begin{longtable}{|L{0.182\textwidth}|L{0.303\textwidth}|L{0.445\textwidth}|}
 \caption{Criterios para el reparto entre motores NoSQL.}\label{tab:reparto}\\ \hline
 \textbf{Motor} & \textbf{Tipo de dato y acceso} & \textbf{Motivo de elección} \\ \hline
 \endhead
@@ -699,7 +702,7 @@ La tabla~\ref{tab:neo4j-etiquetas} resume el mapeo entre clases y etiquetas.
 Cada etiqueta declara una restricción de unicidad sobre su identificador, que
 en Neo4j cumple el papel de clave primaria y permite las búsquedas indexadas.
 
-\begin{longtable}{|L{0.28\textwidth}|L{0.26\textwidth}|L{0.38\textwidth}|}
+\begin{longtable}{|L{0.283\textwidth}|L{0.263\textwidth}|L{0.384\textwidth}|}
 \caption{Etiquetas (nodos) y claves del grafo Neo4j.}\label{tab:neo4j-etiquetas}\\ \hline
 \textbf{Etiqueta} & \textbf{Clave única} & \textbf{Atributos principales} \\ \hline
 \endhead
@@ -719,7 +722,7 @@ en Neo4j cumple el papel de clave primaria y permite las búsquedas indexadas.
 La tabla~\ref{tab:neo4j-relaciones} recoge las relaciones del grafo, con su
 dirección y significado.
 
-\begin{longtable}{|L{0.46\textwidth}|L{0.46\textwidth}|}
+\begin{longtable}{|L{0.475\textwidth}|L{0.475\textwidth}|}
 \caption{Relaciones del grafo Neo4j.}\label{tab:neo4j-relaciones}\\ \hline
 \textbf{Relación (dirección)} & \textbf{Significado} \\ \hline
 \endfirsthead
@@ -929,7 +932,7 @@ referencias.}
 La tabla~\ref{tab:mongodb-colecciones} resume el mapeo entre clases y
 colecciones, junto con sus campos.
 
-\begin{longtable}{|L{0.22\textwidth}|L{0.26\textwidth}|L{0.44\textwidth}|}
+\begin{longtable}{|L{0.222\textwidth}|L{0.263\textwidth}|L{0.445\textwidth}|}
 \caption{Colecciones y campos del módulo de sorteos.}\label{tab:mongodb-colecciones}\\ \hline
 \textbf{Colección} & \textbf{Clase} & \textbf{Campos} \\ \hline
 \endhead
@@ -955,7 +958,7 @@ Los cargos y tipos toman sus valores de las enumeraciones del UML:
 La tabla~\ref{tab:mongodb-relaciones} muestra cómo se materializan las
 asociaciones del UML en forma de referencias.
 
-\begin{longtable}{|L{0.46\textwidth}|L{0.46\textwidth}|}
+\begin{longtable}{|L{0.475\textwidth}|L{0.475\textwidth}|}
 \caption{Asociaciones del UML y su implementación en MongoDB.}\label{tab:mongodb-relaciones}\\ \hline
 \textbf{Asociación (UML)} & \textbf{Implementación (referencia)} \\ \hline
 \endhead
@@ -1177,7 +1180,7 @@ sorteos. La tabla~\ref{tab:mongodb-consultas} indica qué devuelve cada una.
 \centering
 \caption{Consultas incluidas en \texttt{queries.js}.}
 \label{tab:mongodb-consultas}
-\begin{tabular}{|c|L{0.74\textwidth}|}
+\begin{tabular}{|C{0.05\textwidth}|L{0.90\textwidth}|}
 \hline
 \textbf{\#} & \textbf{Consulta} \\ \hline
 1 & Composición de una mesa: titulares y suplentes con sus nombres. \\ \hline
@@ -1280,18 +1283,16 @@ El diseño parte de las consultas, no de las entidades: cada tabla se modela
 para que una consulta se resuelva leyendo una única partición. Las consultas
 previstas son:
 
-\begin{longtable}{|L{0.06\textwidth}|L{0.44\textwidth}|L{0.42\textwidth}|}
+\begin{longtable}{|L{0.061\textwidth}|L{0.445\textwidth}|L{0.424\textwidth}|}
 \caption{Consultas previstas y claves de acceso en Cassandra.}\label{tab:consultas-cassandra}\\ \hline
 \textbf{ID} & \textbf{Consulta} & \textbf{Clave de acceso prevista} \\ \hline
 \endhead
 Q1 & Resultados de una mesa & proceso, provincia, municipio, mesa \\ \hline
-Q2 & Resultados de un municipio & proceso, provincia, municipio \\ \hline
-Q3 & Resultados de una provincia & proceso, provincia \\ \hline
-Q4 & Resultados de una candidatura & proceso, candidatura \\ \hline
-Q5 & Estado de recepción de actas & proceso, provincia, municipio \\ \hline
-Q6 & Evolución del escrutinio de una mesa (records) & proceso, provincia,
+Q2 & Evolución del escrutinio de una mesa (records) & proceso, provincia,
 municipio, mesa \\ \hline
-Q7 & Incidencias de una mesa & proceso, provincia, municipio, mesa \\ \hline
+Q3 & Incidencias de una mesa & proceso, provincia, municipio, mesa \\ \hline
+Q4 & Resultados de una candidatura por municipio & proceso, candidatura \\ \hline
+Q5 & Resultado total del proceso por candidatura & proceso \\ \hline
 
 \end{longtable}
 
@@ -1301,13 +1302,13 @@ su clave de partición.
 
 \begin{figure}[H]
 \centering
-\includegraphics[width=\textwidth,height=0.55\textheight,keepaspectratio]{cassandra.png}
+\includegraphics[width=\textwidth,height=0.3\textheight,keepaspectratio]{cassandra.png}
 \caption{Diagrama lógico del módulo de escrutinio (Cassandra): clases y
 relaciones.}
 \label{fig:cassandra-uml}
 \end{figure}
 
-\begin{longtable}{|L{0.27\textwidth}|L{0.30\textwidth}|L{0.35\textwidth}|}
+\begin{longtable}{|L{0.273\textwidth}|L{0.303\textwidth}|L{0.354\textwidth}|}
 \caption{Tablas lógicas de Cassandra.}\label{tab:tablas-cassandra}\\ \hline
 \textbf{Tabla} & \textbf{Clave de partición} & \textbf{Finalidad} \\ \hline
 \endfirsthead
@@ -1322,16 +1323,14 @@ incremental del recuento, un registro por candidatura cada 100 votos. \\ \hline
 actas recibidas y su estado. \\ \hline
 \texttt{Incident} & process, province, municipality & Clase del UML: incidencias
 por mesa. \\ \hline
-\texttt{StationResult} & process, province, municipality & Resultado
-materializado: votos por candidatura y mesa. \\ \hline
-\texttt{MunicipalityResult} & process, province, municipality & Resultado
-materializado: votos agregados por municipio. \\ \hline
-\texttt{ProvinceResult} & process, province & Resultado materializado: votos
-agregados por provincia. \\ \hline
-\texttt{CandidacyResult} & process, candidacy & Resultado materializado: votos
-de una candidatura en todas sus mesas. \\ \hline
-\texttt{VoteTypeResult} & process & Resultado materializado: totales de votos
-en blanco y nulos. \\ \hline
+\texttt{StationResult} & process, province, municipality & Agregado
+materializado: relación mesa--candidatura con el municipio, las siglas y los
+votos de cada candidatura en una mesa. \\ \hline
+\texttt{CandidacyResult} & process, candidacy & Agregado materializado:
+relación candidatura--mesa con el municipio, las siglas y los votos de una
+candidatura en todas sus mesas. \\ \hline
+\texttt{ProcessResult} & process & Agregado materializado: resultado total del
+proceso por candidatura, con votos, total y porcentaje. \\ \hline
 
 \end{longtable}
 
@@ -1340,23 +1339,56 @@ municipio. El identificador \texttt{stationId} es la cadena compuesta
 \texttt{processId + municipalityId + sectionCode + stationCode}, de modo que la
 misma mesa física no colisiona con la de otra convocatoria.
 
-\noindent Las cuatro primeras tablas son las clases del UML; las cinco de
-resultados no son entidades del dominio, sino \textbf{agregados
-materializados}. Hacen falta porque Cassandra no admite \texttt{JOIN} y cada
-consulta debe resolverse leyendo una única partición: en lugar de sumar todos
-los records cada vez, se materializa el total de votos a cada granularidad
-(mesa, municipio, provincia, candidatura y tipo de voto) para que las consultas
-Q1--Q4 y Q7 se respondan con una sola lectura. Estos agregados se calculan a
-partir de \texttt{Record}, tomando el \texttt{votes} del record de mayor
-\texttt{sequence} de cada candidatura en cada mesa; la fuente de verdad del
-escrutinio son los records incrementales, cuyo campo \texttt{votes} es
-acumulado.
+\noindent El UML no declara los campos de provincia ni de municipio como
+atributos de \texttt{Record}, \texttt{Incident} ni \texttt{ElectoralMinute}: en
+el dominio, la localización de una mesa se obtiene a través de su relación con
+\texttt{PollingStation}, que pertenece a una sección, un municipio y una
+provincia. En Cassandra ambos identificadores (\texttt{provinceId} y
+\texttt{municipalityId}) se desnormalizan en esas tablas porque forman parte de
+la clave de partición y permiten resolver cada consulta leyendo una sola
+partición sin recorrer el grafo. El campo \texttt{provinceId} de la clase
+\texttt{Province} sí existe en el UML; lo que no existe es como atributo de las
+clases del módulo de escrutinio, ya que allí es una decisión física de
+particionado.
+
+\noindent Las cuatro primeras tablas son las clases del UML; las tres últimas
+no son entidades del dominio, sino \textbf{agregados materializados} que
+representan relaciones entre esas clases. \texttt{StationResult} materializa
+la relación mesa--candidatura con el total de votos de cada candidatura en una
+mesa; \texttt{CandidacyResult} materializa esa misma relación en el sentido
+inverso, con la candidatura como clave de partición; y \texttt{ProcessResult}
+agrega el resultado total del proceso por candidatura. Solo estos tres
+agregados son necesarios para resolver el conjunto de consultas Q1--Q5: Q1,
+Q4 y Q5 los leen directamente, mientras que Q2 y Q3 se resuelven sobre las
+clases \texttt{Record} e \texttt{Incident}. Se evitan así los agregados por
+provincia y tipo de voto, que no responden a ninguna consulta del sistema.
+Los agregados se calculan a partir de \texttt{Record}, tomando el
+\texttt{votes} del record de mayor \texttt{sequence} de cada candidatura en
+cada mesa; la fuente de verdad del escrutinio son los records incrementales,
+cuyo campo \texttt{votes} es acumulado. Como Cassandra no admite
+\texttt{JOIN}, los records, las incidencias y los agregados incorporan de forma
+desnormalizada el nombre del municipio y el nombre y las siglas de la
+candidatura. Así las consultas pueden mostrar el municipio y el código de la
+candidatura sin leer las tablas \texttt{Candidacy} ni consultar Neo4j.
 
 \noindent Las candidaturas incluyen dos pseudo-candidaturas (\texttt{BLANK} y
 \texttt{NULL}) para que los votos en blanco y nulos entren en el mismo flujo de
 recuento sin alterar el modelo. El campo \texttt{documentHash} del acta permite
 verificar la integridad del documento digitalizado, aunque no demuestra por sí
 solo la autenticidad del original.
+
+\noindent En Cassandra el esquema se deriva del catálogo de consultas, no del
+diagrama UML: cada tabla se diseña para que una consulta concreta se resuelva
+leyendo una sola partición. Q1, Q4 y Q5 fijan las tres únicas claves de acceso
+que necesitan agregados (mesa, candidatura y proceso); Q2 y Q3 se satisfacen
+directamente con las clases \texttt{Record} e \texttt{Incident} porque su clave
+ya coincide con el patrón de lectura. Por eso solo se materializan
+\texttt{StationResult}, \texttt{CandidacyResult} y \texttt{ProcessResult}, y no
+agregados intermedios por provincia o tipo de voto: mantener tablas que ninguna
+consulta utiliza solo añadiría escrituras y coste de consistencia durante la
+noche electoral. Esta correspondencia entre consulta y tabla explica que el
+número de tablas crezca con las consultas previstas y no con el número de
+entidades del UML.
 
 \subsubsection{Creación de la base de datos}
 El clúster se levanta con \texttt{init-cluster.sh}, que arranca los 6 nodos de
@@ -1372,8 +1404,9 @@ Los resultados se generan y cargan con \texttt{simulate\_results.py}, que lee
 \texttt{parties.json} (partidos y porcentaje base de voto) y obtiene de Neo4j
 la estructura territorial (mesas, secciones, municipios, provincias y censo
 elegible). Para cada mesa simula la participación y el reparto de votos, emite
-los records incrementales cada 100 votos y materializa los agregados por mesa,
-municipio, provincia y candidatura, además de las actas y las incidencias. La
+los records incrementales cada 100 votos y materializa los tres agregados
+necesarios (resultados por mesa, por candidatura y totales del proceso), además
+de las actas y las incidencias. La
 semilla es el \texttt{stationId}, por lo que la carga es determinista y
 reproducible:
 
@@ -1382,18 +1415,26 @@ python3 processes/simulate_results.py --reset
 \end{lstlisting}
 
 Una ejecución completa genera del orden de 2\,000 actas, un \texttt{Record} por
-candidatura y lote, los agregados derivados y unas decenas de incidencias, con
-un total de unos 230\,000 votos emitidos.
+candidatura y lote, los tres agregados derivados y unas decenas de incidencias,
+con un total de unos 230\,000 votos emitidos.
 
 \subsubsection{Consultas de ejemplo}
 El script \texttt{run-queries.sh} ejecuta \texttt{queries.cql} mediante
 \texttt{run\_queries.py} y muestra cada resultado con su título. Por ejemplo,
-la evolución del escrutinio de una mesa y la auditoría global:
+los resultados de una mesa y su evolución lote a lote:
 
 \begin{lstlisting}
--- Q1. Rastro del escrutinio de una mesa agrupado por lote y fecha
-SELECT "sequence", "scrutinyDate", "candidacyId", "recordId",
-       "totalVotes", "votes"
+-- Q1. Resultados de una mesa: votos obtenidos por cada candidatura
+SELECT "municipalityName", "candidacyAcronym", "votes", "scrutinyDate"
+FROM electoral_system."StationResult"
+WHERE "processId" = 'GE-2026-29N'
+  AND "provinceId" = 46
+  AND "municipalityId" = 46017
+  AND "stationId" = 'GE-2026-29N460170001PS1';
+
+-- Q2. Rastro del escrutinio de una mesa agrupado por lote y fecha
+SELECT "municipalityName", "sequence", "scrutinyDate", "candidacyAcronym",
+       "recordId", "totalVotes", "votes"
 FROM electoral_system."Record"
 WHERE "processId" = 'GE-2026-29N'
   AND "provinceId" = 46
@@ -1402,18 +1443,17 @@ WHERE "processId" = 'GE-2026-29N'
 ORDER BY "sequence" ASC, "scrutinyDate" ASC, "candidacyId" ASC
 LIMIT 50;
 
--- Q6. Auditoria de todos los resultados por partido
-SELECT "candidacyId", SUM("votes") AS "totalVotes", COUNT(*) AS "stations"
-FROM electoral_system."CandidacyResult"
-WHERE "processId" = 'GE-2026-29N'
-GROUP BY "candidacyId"
-ALLOW FILTERING;
+-- Q5. Resultado total del proceso por candidatura
+SELECT "candidacyAcronym", "votes", "totalVotes", "percentage"
+FROM electoral_system."ProcessResult"
+WHERE "processId" = 'GE-2026-29N';
 \end{lstlisting}
 
-\noindent Además, \texttt{audit-results.sh} cruza las cuatro tablas de
-agregados (\texttt{StationResult}, \texttt{MunicipalityResult},
-\texttt{ProvinceResult} y \texttt{CandidacyResult}) y comprueba que el
-total de votos de cada partido coincide en todas ellas.
+\noindent El resto del catálogo sigue el mismo principio: Q3 lee las
+incidencias de una mesa y Q4 los resultados de una candidatura desglosados por
+municipio. Además, \texttt{audit-results.sh} cruza los tres agregados
+(\texttt{StationResult}, \texttt{CandidacyResult} y \texttt{ProcessResult}) y
+comprueba que el total de votos de cada partido coincide en todos ellos.
 
 
 % =====================================================================
@@ -1564,9 +1604,9 @@ De la implementación se extraen varias conclusiones:
         demás.
   \item El modelado en Cassandra es \textbf{orientado a consultas}: se diseñan
         tablas para que cada consulta lea una única partición, aceptando la
-        denormalización y los agregados materializados (\texttt{StationResult},
-        \texttt{MunicipalityResult}, \texttt{ProvinceResult},
-        \texttt{CandidacyResult}).
+        denormalización y únicamente los agregados materializados que responden
+        a una consulta (\texttt{StationResult}, \texttt{CandidacyResult} y
+        \texttt{ProcessResult}).
   \item La \textbf{carga dinámica} de datos, lejos de ser una limitación, es
         una consecuencia del diseño: el sorteo necesita leer la elegibilidad del
         grafo en tiempo de ejecución y los resultados simulados son demasiado
@@ -1649,8 +1689,10 @@ diseño y la validación final son responsabilidad del autor.
   Las decisiones de diseño (qué motor para qué dato, el modelo UML, la
   identidad jerárquica de sección y mesa) son del autor. La IA ha influido en
   decisiones de modelado más finas, razonando alternativas: en Cassandra, el
-  uso de \emph{tablas materializadas} \texttt{*Result} derivadas de
-  \texttt{Record} en lugar de agregar en consulta, y el alineamiento de los
+  uso de las \emph{tablas materializadas} \texttt{StationResult},
+  \texttt{CandidacyResult} y \texttt{ProcessResult} derivadas de
+  \texttt{Record} en lugar de agregar en consulta, limitándolas a las que
+  responden al catálogo de consultas, y el alineamiento de los
   nombres de las tablas con las clases y relaciones del UML; en MongoDB, el
   índice único \texttt{(drawId, role, type, order)} para impedir cargos
   duplicados; y en el despliegue, el arranque secuencial de los nodos Cassandra

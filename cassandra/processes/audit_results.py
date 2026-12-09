@@ -9,9 +9,8 @@ DEFAULT_PROCESS = "GE-2026-29N"
 
 TABLES = [
     ("StationResult", "Station"),
-    ("MunicipalityResult", "Municipality"),
-    ("ProvinceResult", "Province"),
     ("CandidacyResult", "Candidacy"),
+    ("ProcessResult", "Process"),
 ]
 
 

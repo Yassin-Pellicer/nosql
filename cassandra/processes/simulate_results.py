@@ -28,10 +28,8 @@ NOISE_SIGMA = 0.30
 TABLES = [
     "Candidacy",
     "StationResult",
-    "MunicipalityResult",
-    "ProvinceResult",
     "CandidacyResult",
-    "VoteTypeResult",
+    "ProcessResult",
     "Record",
     "ElectoralMinute",
     "Incident",
@@ -71,7 +69,8 @@ def get_stations(neo):
         "WHERE p.age >= 18 "
         "WITH ps, s, m, pr, count(p) AS eligible "
         "RETURN ps.stationId AS stationId, s.sectionId AS sectionId, "
-        "m.municipalityId AS municipalityId, pr.provinceId AS provinceId, eligible "
+        "m.municipalityId AS municipalityId, m.name AS municipalityName, "
+        "pr.provinceId AS provinceId, eligible "
         "ORDER BY ps.stationId"
     )
     with neo.session(database=NEO4J_DB) as session:
@@ -142,31 +141,27 @@ def prepare_statements(session):
         ),
         "stationResult": session.prepare(
             f'INSERT INTO {KEYSPACE}."StationResult" '
-            '("processId", "provinceId", "municipalityId", "stationId", '
-            '"candidacyId", "votes", "scrutinyDate") VALUES (?, ?, ?, ?, ?, ?, ?)'
-        ),
-        "municipalityResult": session.prepare(
-            f'INSERT INTO {KEYSPACE}."MunicipalityResult" '
-            '("processId", "provinceId", "municipalityId", "candidacyId", "votes") VALUES (?, ?, ?, ?, ?)'
-        ),
-        "provinceResult": session.prepare(
-            f'INSERT INTO {KEYSPACE}."ProvinceResult" '
-            '("processId", "provinceId", "candidacyId", "votes") VALUES (?, ?, ?, ?)'
+            '("processId", "provinceId", "municipalityId", "municipalityName", '
+            '"stationId", "candidacyId", "candidacyName", "candidacyAcronym", '
+            '"votes", "scrutinyDate") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
         ),
         "candidacyResult": session.prepare(
             f'INSERT INTO {KEYSPACE}."CandidacyResult" '
-            '("processId", "candidacyId", "provinceId", "municipalityId", '
-            '"stationId", "votes") VALUES (?, ?, ?, ?, ?, ?)'
+            '("processId", "candidacyId", "candidacyName", "candidacyAcronym", '
+            '"provinceId", "municipalityId", "municipalityName", "stationId", '
+            '"votes") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
         ),
-        "voteTypeResult": session.prepare(
-            f'INSERT INTO {KEYSPACE}."VoteTypeResult" '
-            '("processId", "type", "votes", "totalVotes", "percentage") VALUES (?, ?, ?, ?, ?)'
+        "processResult": session.prepare(
+            f'INSERT INTO {KEYSPACE}."ProcessResult" '
+            '("processId", "candidacyId", "candidacyName", "candidacyAcronym", '
+            '"votes", "totalVotes", "percentage") VALUES (?, ?, ?, ?, ?, ?, ?)'
         ),
         "record": session.prepare(
             f'INSERT INTO {KEYSPACE}."Record" '
-            '("processId", "provinceId", "municipalityId", "stationId", "candidacyId", '
+            '("processId", "provinceId", "municipalityId", "municipalityName", '
+            '"stationId", "candidacyId", "candidacyName", "candidacyAcronym", '
             '"recordId", "sequence", "scrutinyDate", "totalVotes", "votes") '
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
         ),
         "minutes": session.prepare(
             f'INSERT INTO {KEYSPACE}."ElectoralMinute" '
@@ -176,8 +171,9 @@ def prepare_statements(session):
         ),
         "incident": session.prepare(
             f'INSERT INTO {KEYSPACE}."Incident" '
-            '("processId", "provinceId", "municipalityId", "stationId", '
-            '"incidentId", "description", "date", "status") VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+            '("processId", "provinceId", "municipalityId", "municipalityName", '
+            '"stationId", "incidentId", "description", "date", "status") '
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
         ),
     }
 
@@ -248,17 +244,13 @@ def main():
         k: []
         for k in (
             "stationResult",
-            "municipalityResult",
-            "provinceResult",
             "candidacyResult",
-            "voteTypeResult",
+            "processResult",
             "record",
             "minutes",
             "incident",
         )
     }
-    mun_totals = defaultdict(lambda: [0] * len(parties))
-    prov_totals = defaultdict(lambda: [0] * len(parties))
     national = [0] * len(parties)
 
     window = timedelta(hours=3)
@@ -281,10 +273,19 @@ def main():
                 continue
             cid = candidacy_ids[parties[idx]["acronym"]]
             rows["stationResult"].append(
-                (process_id, prov, mun, st["stationId"], cid, votes, scrutiny_date)
+                (
+                    process_id,
+                    prov,
+                    mun,
+                    st["municipalityName"],
+                    st["stationId"],
+                    cid,
+                    parties[idx]["name"],
+                    parties[idx]["acronym"],
+                    votes,
+                    scrutiny_date,
+                )
             )
-            mun_totals[(prov, mun)][idx] += votes
-            prov_totals[prov][idx] += votes
 
         for rec in records:
             rows["record"].append(
@@ -292,8 +293,11 @@ def main():
                     process_id,
                     prov,
                     mun,
+                    st["municipalityName"],
                     st["stationId"],
                     candidacy_ids[rec["candidacy"]["acronym"]],
+                    rec["candidacy"]["name"],
+                    rec["candidacy"]["acronym"],
                     uuid.uuid4(),
                     rec["sequence"],
                     rec["scrutiny_date"],
@@ -325,6 +329,7 @@ def main():
                     process_id,
                     prov,
                     mun,
+                    st["municipalityName"],
                     st["stationId"],
                     uuid.uuid4(),
                     rng.choice(INCIDENT_REASONS),
@@ -333,43 +338,36 @@ def main():
                 )
             )
 
-    for (prov, mun), totals in mun_totals.items():
-        for idx, votes in enumerate(totals):
-            if votes > 0:
-                rows["municipalityResult"].append(
-                    (
-                        process_id,
-                        prov,
-                        mun,
-                        candidacy_ids[parties[idx]["acronym"]],
-                        votes,
-                    )
-                )
-    for prov, totals in prov_totals.items():
-        for idx, votes in enumerate(totals):
-            if votes > 0:
-                rows["provinceResult"].append(
-                    (process_id, prov, candidacy_ids[parties[idx]["acronym"]], votes)
-                )
-    for pid, prov, mun, station_id, cid, votes, _ in rows["stationResult"]:
-        rows["candidacyResult"].append((pid, cid, prov, mun, station_id, votes))
+    for (
+        pid,
+        prov,
+        mun,
+        municipality_name,
+        station_id,
+        cid,
+        name,
+        acronym,
+        votes,
+        _,
+    ) in rows["stationResult"]:
+        rows["candidacyResult"].append(
+            (pid, cid, name, acronym, prov, mun, municipality_name, station_id, votes)
+        )
 
     total_votes = sum(national)
     for idx, party in enumerate(parties):
-        if party["type"] in ("BLANK", "NULL"):
-            rows["voteTypeResult"].append(
-                (
-                    process_id,
-                    party["type"],
-                    national[idx],
-                    total_votes,
-                    (
-                        round(national[idx] * 100.0 / total_votes, 2)
-                        if total_votes
-                        else 0.0
-                    ),
-                )
+        votes = national[idx]
+        rows["processResult"].append(
+            (
+                process_id,
+                candidacy_ids[party["acronym"]],
+                party["name"],
+                party["acronym"],
+                votes,
+                total_votes,
+                round(votes * 100.0 / total_votes, 2) if total_votes else 0.0,
             )
+        )
 
     for key, data in rows.items():
         flush(session, stmts[key], data)
