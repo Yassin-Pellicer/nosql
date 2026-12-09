@@ -1,0 +1,24 @@
+@startuml Neo4jSequence
+title Secuencia - Actualización del grafo por proceso electoral
+
+actor "Administración electoral" as App
+participant "Carga Cypher\n(setup.cypher)" as Load
+database "Neo4j" as Neo
+participant "draw.py" as Draw
+
+App -> Load : Nuevo proceso o actualización del censo
+Load -> Neo : MERGE ElectionProcess, Province,\nMunicipality, ElectoralSection,\nPollingStation y Person
+Load -> Neo : MERGE organizaciones, pertenencias,\ncontenciones e inscripciones
+Neo --> Load : Confirmación
+
+note over App, Neo
+  La base debe actualizarse con los datos de cada
+  proceso electoral. Mantener la coherencia de los
+  nodos y relaciones es responsabilidad de la aplicación;
+  este proyecto solo asume el grafo ya coherente.
+end note
+
+App --> Neo : Altas, bajas y cambios coherentes\n(fuera del alcance del proyecto)
+Draw -> Neo : Consultar población elegible y mesas
+Neo --> Draw : Datos coherentes para el sorteo
+@enduml

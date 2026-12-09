@@ -11,8 +11,10 @@
   \renewcommand{\footrulewidth}{0.4pt}
 }
 \pagestyle{plain}
-
+\usepackage{fontawesome5}
 \usepackage[table]{xcolor}
+\usepackage{dirtree}
+\usepackage{fvextra}
 \usepackage{graphicx}
 \graphicspath{{resources/}{./}}
 \usepackage{float}
@@ -28,9 +30,10 @@
 \usepackage{fontspec}
 \usepackage{hyperref}
 
+
+
 \usepackage{tikz}
 \usetikzlibrary{positioning, arrows.meta, shapes.geometric}
-\usepackage{xcolor}
 
 \IfFontExistsTF{Ubuntu Mono}{
   \setmonofont{Ubuntu Mono}
@@ -783,6 +786,23 @@ La carga sigue un enfoque descendente (\emph{top-down}): primero la institución
 y el proceso, después las provincias, los municipios, las secciones, las mesas
 y, por último, las personas.
 
+El grafo se carga para una convocatoria concreta. En explotación, cada nuevo
+proceso electoral exige actualizar los nodos y relaciones con la información
+correspondiente: proceso, provincias, municipios, secciones, mesas y censo. Esa
+actualización es responsabilidad de la Administración electoral y de la
+aplicación que alimenta Neo4j; queda fuera del alcance del proyecto, que asume
+el grafo ya coherente y se centra en el esquema, las consultas y su consumo
+desde \texttt{draw.py}. La figura~\ref{fig:neo4j-seq} resume ese flujo.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.88\textwidth,height=0.40\textheight,keepaspectratio]{neo4j_sequence.png}
+\caption{Secuencia de actualización del grafo Neo4j para cada proceso
+electoral. La coherencia de los nodos y relaciones corresponde a la
+Administración electoral; el proyecto solo consume el grafo actualizado.}
+\label{fig:neo4j-seq}
+\end{figure}
+
 \begin{itemize}[noitemsep]
   \item \textbf{Institución y proceso.} Un nodo \texttt{Institution}
         (\texttt{I001}, ``Spain'') y un nodo \texttt{ElectionProcess}
@@ -818,32 +838,8 @@ Pellicer Lamla} (el autor), inscrita en la sección \texttt{GE-2026-29N460170001
 municipio de Alzira (Valencia), que sirve además para validar las consultas
 del apartado siguiente.
 
-\subsubsection{Consultas de ejemplo}
-El archivo \texttt{queries.cypher} recoge varias consultas que validan el
-grafo y demuestran los recorridos típicos del dominio. Por ejemplo, la
-siguiente obtiene el número de personas en edad de mesa (18--70 años) por
-municipio:
-
-\begin{lstlisting}
-MATCH (e:ElectionProcess {processId: 'GE-2026-29N'})
-  <-[:PARTICIPATES_IN]-(m:Municipality)
-  -[:CONTAINS]->(:ElectoralSection)<-[:REGISTERED_IN]-(per:Person)
-WHERE per.age >= 18 AND per.age <= 70
-RETURN m.name AS municipality, count(per) AS eligible
-ORDER BY eligible DESC LIMIT 20;
-\end{lstlisting}
-
-Y esta otra localiza a una persona concreta y devuelve el municipio al que
-pertenece su sección:
-
-\begin{lstlisting}
-MATCH (p:Person { name: 'Yassin', surname1: 'Pellicer', surname2: 'Lamla' })
-  -[:REGISTERED_IN]->(s:ElectoralSection)<-[:CONTAINS]-(m:Municipality)
-RETURN p.personId, p.age, s.sectionId, m.name;
-\end{lstlisting}
-
-Además, \texttt{queries.cypher} incluye consultas para listar las secciones de
-un municipio (con sus mesas) y las personas inscritas en una sección concreta.
+Las consultas de ejemplo del grafo se recogen, junto con las de los otros dos
+motores, en la sección~\ref{sec:consultas-ejemplo}.
 
 % =====================================================================
 \subsection{MongoDB: sorteo y designación de miembros de mesa}
@@ -923,7 +919,7 @@ de sorteos.
 
 \begin{figure}[htbp]
 \centering
-\includegraphics[width=\textwidth,height=0.55\textheight,keepaspectratio]{mongodb.png}
+\includegraphics[width=\textwidth,height=0.4\textheight,keepaspectratio]{mongodb.png}
 \caption{Diagrama lógico del módulo de sorteos (MongoDB): colecciones y
 referencias.}
 \label{fig:mongodb-uml}
@@ -1024,6 +1020,23 @@ Con el supuesto de datos del proyecto, el script genera 2\,019 sorteos (uno por
 mesa) y 18\,171 designaciones (9 por mesa), además de sus notificaciones y
 excusas.
 
+La figura~\ref{fig:draw-sequence} muestra la secuencia de interacciones del
+módulo: \texttt{draw.py} lee la población elegible de Neo4j, ejecuta el sorteo
+de forma determinista y persiste en MongoDB el censo sincronizado, los sorteos,
+las designaciones, las notificaciones y las excusas. La auditoría no requiere un
+servicio aparte: queda registrada en \texttt{draws} mediante la semilla y los
+hashes de población y resultado.
+
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.90\textwidth,height=0.40\textheight,keepaspectratio]{draw_sequence.png}
+\caption{Secuencia del sorteo de miembros de mesa ejecutada por
+\texttt{draw.py}: lectura de Neo4j, cálculo determinista y persistencia en
+MongoDB.}
+\label{fig:draw-sequence}
+\end{figure}
+
 La figura~\ref{fig:draw-py-flujo} resume el flujo completo que sigue
 \texttt{draw.py}. Las cinco fases se ejecutan en orden y cada una persiste su
 resultado antes de pasar a la siguiente: la fase 1 lee de Neo4j y sincroniza el
@@ -1102,118 +1115,51 @@ MongoDB.}
 \end{figure}
 
 \paragraph{Fase 1: elegibilidad y sincronización del censo.}
-\texttt{main()} abre el driver de Neo4j
-(\texttt{bolt://\allowbreak localhost:\allowbreak 7687}, base de datos
-\texttt{elections}) y el cliente de MongoDB con la cadena de conexión de
-los seis nodos y \texttt{replicaSet=rsElectoral}. A continuación,
-\texttt{phase1\_eligible} ejecuta una consulta Cypher que recorre
+\texttt{main()} conecta con Neo4j (\texttt{elections}) y MongoDB
+(\texttt{rsElectoral}). \texttt{phase1\_eligible} recorre
 \texttt{Person} $\rightarrow$ \texttt{ElectoralSection} $\rightarrow$
-\texttt{Municipality} $\rightarrow$ \texttt{Province}, filtra las personas con
-\texttt{age >= 18} y, opcionalmente, restringe el resultado a una o varias
-provincias. Devuelve \texttt{personId}, nombre, apellidos, edad y
-\texttt{sectionId}, ordenado por \texttt{personId}. El resultado se guarda en
-\texttt{eligibles.json} y se sincroniza en la colección \texttt{persons}
-mediante \emph{upserts} por \texttt{personId}, de modo que esta fase puede
-repetirse sin duplicar el censo.
+\texttt{Municipality} $\rightarrow$ \texttt{Province}, filtra
+\texttt{age >= 18} y guarda \texttt{personId}, nombre, edad y
+\texttt{sectionId} en \texttt{eligibles.json}; después hace \emph{upsert} en
+\texttt{persons} por \texttt{personId}, sin duplicar el censo.
 
 \paragraph{Fase 2: sorteo por mesa.}
-\texttt{phase2\_draw} consulta de nuevo Neo4j para obtener todas las mesas
-(\texttt{PollingStation}) con la sección a la que pertenecen. Agrupa los
-elegibles por sección y reparte de forma disjunta las personas entre las mesas
-de una misma sección: un generador determinista sembrado con
-\texttt{"<SEED>:<stationId>"}, donde \texttt{SEED = 20261129}, selecciona 9
-personas sin reemplazo de las que aún no han sido asignadas en esa sección, de
-modo que ninguna persona queda designada en dos mesas. Para cada mesa calcula
-el \texttt{populationHash} como el SHA-256 de los identificadores ordenados de la
-sección y, con las personas elegidas, el \texttt{resultHash}. La generación de
-Neo4j crea solo las mesas que la sección puede cubrir (una con menos de 18
-elegibles, dos con menos de 27 y tres en caso contrario), por lo que no hace
-falta recurrir a personas de otra sección. Tras ello escribe un documento en
-\texttt{draws} con \texttt{drawId}, \texttt{processId}, \texttt{stationId},
-\texttt{executionDate}, el algoritmo empleado, la semilla, ambos hashes y el
-estado \texttt{EXECUTED}. La misma población y la misma semilla producen
-siempre la misma selección y los mismos hashes, lo que permite auditar y
-reproducir el sorteo.
+\texttt{phase2\_draw} relee las mesas, agrupa los elegibles por sección y
+reparte 9 personas por mesa sin repetirlas, con un generador sembrado por
+\texttt{"<SEED>:<stationId>"}. Calcula \texttt{populationHash} y
+\texttt{resultHash} y escribe en \texttt{draws} los datos del sorteo y el estado
+\texttt{EXECUTED}; la misma población y semilla producen el mismo resultado.
 
 \paragraph{Fase 3: designaciones.}
-\texttt{phase3\_assignments} reparte las 9 personas seleccionadas de cada mesa:
-las 3 primeras son titulares (\texttt{PRESIDENT}, \texttt{MEMBER\_1} y
-\texttt{MEMBER\_2}, con \texttt{order} 1 a 3) y las 6 restantes son suplentes
-(dos por cargo, con \texttt{order} 1 y 2). Cada documento de
-\texttt{assignments} incluye \texttt{assignmentId}, \texttt{drawId},
-\texttt{personId}, \texttt{stationId}, \texttt{role}, \texttt{type},
-\texttt{order} y el estado \texttt{PROVISIONAL}. El índice único
-\texttt{(drawId, role, type, order)} impide que una mesa tenga dos personas en
-el mismo cargo y tipo.
+\texttt{phase3\_assignments} asigna las 9 personas: 3 titulares
+(\texttt{PRESIDENT}, \texttt{MEMBER\_1}, \texttt{MEMBER\_2}) y 6 suplentes
+(dos por cargo), con \texttt{order} 1--3 y 1--2. Guarda
+\texttt{assignmentId}, \texttt{drawId}, \texttt{personId}, \texttt{stationId},
+\texttt{role}, \texttt{type}, \texttt{order} y el estado \texttt{PROVISIONAL};
+el índice único \texttt{(drawId, role, type, order)} evita duplicados.
 
 \paragraph{Fase 4: notificaciones.}
-\texttt{phase4\_notifications} recorre las designaciones recién creadas y
-genera una notificación por cada una, con \texttt{notificationId},
-\texttt{assignmentId}, \texttt{sendDate} igual al instante de ejecución y
-estado \texttt{SENT}. Así queda una traza por cada persona designada.
+\texttt{phase4\_notifications} crea una notificación por designación con
+\texttt{notificationId}, \texttt{assignmentId}, \texttt{sendDate} y estado
+\texttt{SENT}, dejando una traza por cada persona designada.
 
 \paragraph{Fase 5: excusas.}
-\texttt{phase5\_excuses} separa las designaciones por tipo y simula las
-renuncias: aproximadamente el 5\,\% de los titulares y el 1\,\% de los
-suplentes. El muestreo se hace con un generador independiente
-(\texttt{SEED + 1}) y a cada excusa se le asigna uno de los cuatro motivos
-previstos, la fecha de solicitud y el estado \texttt{PENDING}. De este modo se
-modela el caso en el que un titular renuncia y debe entrar un suplente, sin
-alterar todavía la designación original.
+\texttt{phase5\_excuses} simula renuncias del 5\,\% de titulares y el 1\,\% de
+suplentes con un generador independiente (\texttt{SEED + 1}), asignando motivo,
+fecha de solicitud y estado \texttt{PENDING}, sin alterar la designación
+original.
+
 
 \paragraph{Cierre del flujo.}
-Al terminar las cinco fases, el bloque \texttt{finally} de \texttt{main()}
-cierra el driver de Neo4j y el cliente de MongoDB. Las fases tienen
-dependencias estrictas: \texttt{persons} debe existir antes de sortear,
-\texttt{draws} antes de crear \texttt{assignments}, y estas antes de las
-notificaciones y las excusas. El flujo no se ejecuta dentro de una única
-transacción global, por lo que cada fase inserta su propio lote; para recargar
-los datos desde cero se recrea la base (\texttt{dropDatabase()},
-\texttt{schema.js}) y se vuelve a lanzar el script, evitando así duplicar
-sorteos y designaciones.
+El \texttt{finally} de \texttt{main()} cierra Neo4j y MongoDB. \texttt{persons}
+precede a \texttt{draws}, \texttt{draws} a \texttt{assignments} y estas a
+notificaciones y excusas. Cada fase inserta su lote sin transacción global; para
+recargar desde cero se recrea la base (\texttt{dropDatabase()},
+\texttt{schema.js}) y se relanza el script.
 
-\subsubsection{Consultas de ejemplo}
-El archivo \texttt{queries.js} recoge cuatro consultas de ejemplo del módulo de
-sorteos. La tabla~\ref{tab:mongodb-consultas} indica qué devuelve cada una.
-
-\begin{table}[htbp]
-\centering
-\caption{Consultas incluidas en \texttt{queries.js}.}
-\label{tab:mongodb-consultas}
-\begin{tabular}{|C{0.05\textwidth}|L{0.90\textwidth}|}
-\hline
-\textbf{\#} & \textbf{Consulta} \\ \hline
-1 & Composición de una mesa: titulares y suplentes con sus nombres. \\ \hline
-2 & Sorteos de un proceso con semilla y hashes de auditoría. \\ \hline
-3 & Excusas pendientes con la persona y la mesa afectadas. \\ \hline
-4 & Excusas agrupadas por tipo o motivo. \\ \hline
-\end{tabular}
-\end{table}
-
-Para ejecutarlas, el clúster debe estar levantado y con los datos cargados. El
-punto de entrada habitual es el script \texttt{run-queries.sh}, que se lanza
-desde el directorio \texttt{mongodb/}:
-
-\begin{lstlisting}
-./run-queries.sh              # ejecuta queries.js
-./run-queries.sh otro.js      # ejecuta otro fichero .js
-\end{lstlisting}
-
-El script comprueba que el contenedor \texttt{mongo1} está en marcha y ejecuta
-\texttt{mongosh} contra el replica set, pasándole el fichero por la entrada
-estándar. Su equivalente manual es:
-
-\begin{lstlisting}
-docker exec -i mongo1 mongosh \
-  "mongodb://localhost:27017,localhost:27018,localhost:27019,\
-localhost:27020,localhost:27021,localhost:27022/draw_module?replicaSet=rsElectoral" \
-  --quiet --file /dev/stdin < queries.js
-\end{lstlisting}
-
-El modificador \texttt{-{}-file /dev/stdin} es necesario: si se redirige el
-fichero con un simple \texttt{<} sin \texttt{--file}, \texttt{mongosh} abre la
-REPL interactiva y evalúa línea a línea, lo que rompe las consultas
-multilínea.
+Las consultas de ejemplo del módulo de sorteos se recogen, junto con las de los
+otros dos motores, en la sección~\ref{sec:consultas-ejemplo}.
+\newpage
 
 % =====================================================================
 % =====================================================================
@@ -1255,20 +1201,6 @@ con seeds \texttt{cass1} y \texttt{cass2}.}
 \label{fig:cassandra-infra}
 \end{figure}
 \newpage
-
-\begin{lstlisting}
-cass1:
-  image: cassandra:4.1
-  networks: [cassnet]
-  ports: ["9042:9042"]
-  environment:
-    CASSANDRA_SEEDS: cass1,cass2
-    CASSANDRA_NUM_TOKENS: "16"
-    CASSANDRA_ENDPOINT_SNITCH: GossipingPropertyFileSnitch
-    MAX_HEAP_SIZE: 512M
-  volumes: [cass1_data:/var/lib/cassandra]
-\end{lstlisting}
-
 \paragraph{Arranque secuencial.}
 Cassandra no admite bootstraps concurrentes con la configuración por defecto
 (colisiones de tokens), por lo que \texttt{init-cluster.sh} arranca un nodo
@@ -1283,22 +1215,24 @@ El diseño parte de las consultas, no de las entidades: cada tabla se modela
 para que una consulta se resuelva leyendo una única partición. Las consultas
 previstas son:
 
-\begin{longtable}{|L{0.061\textwidth}|L{0.445\textwidth}|L{0.424\textwidth}|}
+\begin{longtable}{|L{0.061\textwidth}|L{0.45\textwidth}|L{0.424\textwidth}|}
 \caption{Consultas previstas y claves de acceso en Cassandra.}\label{tab:consultas-cassandra}\\ \hline
 \textbf{ID} & \textbf{Consulta} & \textbf{Clave de acceso prevista} \\ \hline
 \endhead
-Q1 & Resultados de una mesa & proceso, provincia, municipio, mesa \\ \hline
-Q2 & Evolución del escrutinio de una mesa (records) & proceso, provincia,
+Q1 & Evolución del escrutinio de una mesa (records) & proceso, provincia,
 municipio, mesa \\ \hline
-Q3 & Incidencias de una mesa & proceso, provincia, municipio, mesa \\ \hline
-Q4 & Resultados de una candidatura por municipio & proceso, candidatura \\ \hline
-Q5 & Resultado total del proceso por candidatura & proceso \\ \hline
+Q2 & Incidencias de una mesa & proceso, provincia, municipio, mesa \\ \hline
+Q3 & Resultados de una candidatura por municipio & proceso, candidatura \\ \hline
+Q4 & Resultado total del proceso por candidatura & proceso \\ \hline
+Q5 & Resultados de una mesa & proceso, provincia, municipio, mesa \\ \hline
+Q6 & Catálogo de candidaturas & proceso \\ \hline
+Q7 & Actas electorales de una mesa & proceso, provincia, municipio, mesa \\ \hline
 
 \end{longtable}
 
 \begin{figure}[H]
 \centering
-\includegraphics[width=\textwidth,height=0.30\textheight,keepaspectratio]{cassandra.png}
+\includegraphics[width=\textwidth,height=0.5\textheight,keepaspectratio]{cassandra.png}
 \caption{Diagrama lógico del módulo de escrutinio (Cassandra): clases y
 relaciones.}
 \label{fig:cassandra-uml}
@@ -1331,65 +1265,39 @@ proceso por candidatura, con votos, total y porcentaje. \\ \hline
 \end{longtable}
 
 \noindent La clave de partición distribuye los datos por proceso, provincia y
-municipio. El identificador \texttt{stationId} es la cadena compuesta
+municipio; \texttt{stationId} es la cadena
 \texttt{processId + municipalityId + sectionCode + stationCode}, de modo que la
-misma mesa física no colisiona con la de otra convocatoria.
+misma mesa física no colisiona entre convocatorias. El UML no declara
+\texttt{provinceId} ni \texttt{municipalityId} en \texttt{Record},
+\texttt{Incident} ni \texttt{ElectoralMinute}: la localización se obtiene a
+través de \texttt{PollingStation}. En Cassandra se desnormalizan como claves de
+partición para resolver cada consulta en una sola partición, aunque
+\texttt{provinceId} sí existe en la clase \texttt{Province} del UML.
 
-\noindent El UML no declara los campos de provincia ni de municipio como
-atributos de \texttt{Record}, \texttt{Incident} ni \texttt{ElectoralMinute}: en
-el dominio, la localización de una mesa se obtiene a través de su relación con
-\texttt{PollingStation}, que pertenece a una sección, un municipio y una
-provincia. En Cassandra ambos identificadores (\texttt{provinceId} y
-\texttt{municipalityId}) se desnormalizan en esas tablas porque forman parte de
-la clave de partición y permiten resolver cada consulta leyendo una sola
-partición sin recorrer el grafo. El campo \texttt{provinceId} de la clase
-\texttt{Province} sí existe en el UML; lo que no existe es como atributo de las
-clases del módulo de escrutinio, ya que allí es una decisión física de
-particionado.
+\noindent Las cuatro primeras tablas son clases del UML; las tres últimas son
+\textbf{agregados materializados} de relaciones y siguen el patrón
+\texttt{TABLA\_RELACIÓN\_TABLA} en mayúsculas:
+\texttt{STATION\_\allowbreak{}HAS\_\allowbreak{}RECORD\_\allowbreak{}RECORD} resume los records de una mesa por
+candidatura; \texttt{CANDIDACY\_\allowbreak{}RECEIVES\_\allowbreak{}VOTES\_\allowbreak{}RECORD} contiene la misma
+información particionada por candidatura; y
+\texttt{PROCESS\_\allowbreak{}HAS\_\allowbreak{}CANDIDACY\_\allowbreak{}CANDIDACY} guarda el resultado total
+del proceso. Solo estos tres agregados son necesarios para Q1--Q7: Q3, Q4 y Q5
+los leen directamente, mientras que Q1, Q2, Q6 y Q7 se resuelven sobre
+\texttt{Record}, \texttt{Incident}, \texttt{Candidacy} y
+\texttt{ElectoralMinute}. Se calculan a partir de \texttt{Record}, tomando el
+\texttt{votes} del mayor \texttt{sequence} de cada candidatura, que sigue siendo
+la fuente de verdad del escrutinio. El esquema se deriva, por tanto, del
+catálogo de consultas y no del UML: no se mantienen agregados por provincia o
+tipo de voto que ninguna consulta utiliza.
 
-\noindent Las cuatro primeras tablas son las clases del UML; las tres últimas
-no son entidades del dominio, sino \textbf{agregados materializados} que
-representan relaciones entre esas clases. Los agregados se nombran con el
-patrón \texttt{TABLA\_RELACIÓN\_TABLA} en mayúsculas: a la izquierda la tabla
-de origen, en el centro el nombre de la relación UML y a la derecha la tabla
-destino. \texttt{STATION\_\allowbreak{}HAS\_\allowbreak{}RECORD\_\allowbreak{}RECORD} resume los records de una
-mesa, con el total de votos de cada candidatura;
-\texttt{CANDIDACY\_\allowbreak{}RECEIVES\_\allowbreak{}VOTES\_\allowbreak{}RECORD} materializa la misma información
-con la candidatura como clave de partición; y
-\texttt{PROCESS\_\allowbreak{}HAS\_\allowbreak{}CANDIDACY\_\allowbreak{}CANDIDACY} agrega el resultado total
-del proceso por candidatura. Solo estos tres agregados son necesarios para
-resolver el conjunto de consultas Q1--Q5: Q1, Q4 y Q5 los leen directamente,
-mientras que Q2 y Q3 se resuelven sobre las clases \texttt{Record} e
-\texttt{Incident}. Se evitan así los agregados por provincia y tipo de voto,
-que no responden a ninguna consulta del sistema.
-Los agregados se calculan a partir de \texttt{Record}, tomando el
-\texttt{votes} del record de mayor \texttt{sequence} de cada candidatura en
-cada mesa; la fuente de verdad del escrutinio son los records incrementales,
-cuyo campo \texttt{votes} es acumulado. Como Cassandra no admite
-\texttt{JOIN}, los records, las incidencias y los agregados incorporan de forma
-desnormalizada el nombre del municipio y el nombre y las siglas de la
-candidatura. Así las consultas pueden mostrar el municipio y el código de la
-candidatura sin leer las tablas \texttt{Candidacy} ni consultar Neo4j.
-
-\noindent Las candidaturas incluyen dos pseudo-candidaturas (\texttt{BLANK} y
-\texttt{NULL}) para que los votos en blanco y nulos entren en el mismo flujo de
-recuento sin alterar el modelo. El campo \texttt{documentHash} del acta permite
-verificar la integridad del documento digitalizado, aunque no demuestra por sí
-solo la autenticidad del original.
-
-\noindent En Cassandra el esquema se deriva del catálogo de consultas, no del
-diagrama UML: cada tabla se diseña para que una consulta concreta se resuelva
-leyendo una sola partición. Q1, Q4 y Q5 fijan las tres únicas claves de acceso
-que necesitan agregados (mesa, candidatura y proceso); Q2 y Q3 se satisfacen
-directamente con las clases \texttt{Record} e \texttt{Incident} porque su clave
-ya coincide con el patrón de lectura. Por eso solo se materializan
-\texttt{STATION\_\allowbreak{}HAS\_\allowbreak{}RECORD\_\allowbreak{}RECORD}, \texttt{CANDIDACY\_\allowbreak{}RECEIVES\_\allowbreak{}VOTES\_\allowbreak{}RECORD} y \texttt{PROCESS\_\allowbreak{}HAS\_\allowbreak{}CANDIDACY\_\allowbreak{}CANDIDACY}, y no
-agregados intermedios por provincia o tipo de voto: mantener tablas que ninguna
-consulta utiliza solo añadiría escrituras y coste de consistencia durante la
-noche electoral. Esta correspondencia entre consulta y tabla explica que el
-número de tablas crezca con las consultas previstas y no con el número de
-entidades del UML.
-
+\noindent Como Cassandra no admite \texttt{JOIN}, los records, las incidencias y
+los agregados incorporan de forma desnormalizada el nombre del municipio y el
+nombre y las siglas de la candidatura. Las candidaturas incluyen dos
+pseudo-candidaturas (\texttt{BLANK} y \texttt{NULL}) para que los votos en
+blanco y nulos entren en el mismo flujo de recuento. El campo
+\texttt{documentHash} del acta permite verificar la integridad del documento
+digitalizado, aunque no demuestra por sí solo la autenticidad del original.
+\newpage
 \subsubsection{Creación de la base de datos}
 El clúster se levanta con \texttt{init-cluster.sh}, que arranca los 6 nodos de
 forma secuencial y aplica el esquema con \texttt{schema.cql} mediante cqlsh:
@@ -1400,6 +1308,15 @@ docker compose up -d        # red cassnet
 \end{lstlisting}
 
 \subsubsection{Carga de datos y generación del escrutinio \texttt{simulate\_results.py}}
+\begin{figure}[H]
+\centering
+\includegraphics[width=1\textwidth,height=0.6\textheight,keepaspectratio]{scrutiny_sequence.png}
+\caption{Secuencia del recuento y escrutinio en Cassandra: recepción y
+validación del acta, escritura de records, consolidación de agregados y
+consulta por la Administración electoral y la Junta Electoral.}
+\label{fig:scrutiny-sequence}
+\end{figure}
+
 Los resultados se generan y cargan con \texttt{simulate\_results.py}, que lee
 \texttt{parties.json} (partidos y porcentaje base de voto) y obtiene de Neo4j
 la estructura territorial (mesas, secciones, municipios, provincias y censo
@@ -1418,43 +1335,17 @@ Una ejecución completa genera del orden de 2\,000 actas, un \texttt{Record} por
 candidatura y lote, los tres agregados derivados y unas decenas de incidencias,
 con un total de unos 230\,000 votos emitidos.
 
-\subsubsection{Consultas de ejemplo}
-El script \texttt{run-queries.sh} ejecuta \texttt{queries.cql} mediante
-\texttt{run\_queries.py} y muestra cada resultado con su título. Por ejemplo,
-los resultados de una mesa y su evolución lote a lote:
+La figura~\ref{fig:scrutiny-sequence} resume el flujo lógico de recepción y
+escrutinio que reproduce \texttt{simulate\_results.py}: el acta se valida, se
+registran el acta y los records incrementales, se actualizan los tres agregados
+y los resultados quedan disponibles para la Administración electoral y la
+Junta Electoral. En la
+carga de laboratorio, el script actúa como emisor determinista de actas,
+records y agregados; en producción, esas mismas escrituras las realizaría el
+servicio de recepción.
 
-\begin{lstlisting}
--- Q1. Resultados de una mesa: votos obtenidos por cada candidatura
-SELECT "municipalityName", "candidacyAcronym", "votes", "scrutinyDate"
-FROM electoral_system."StationResult"
-WHERE "processId" = 'GE-2026-29N'
-  AND "provinceId" = 46
-  AND "municipalityId" = 46017
-  AND "stationId" = 'GE-2026-29N460170001PS1';
-
--- Q2. Rastro del escrutinio de una mesa agrupado por lote y fecha
-SELECT "municipalityName", "sequence", "scrutinyDate", "candidacyAcronym",
-       "recordId", "totalVotes", "votes"
-FROM electoral_system."Record"
-WHERE "processId" = 'GE-2026-29N'
-  AND "provinceId" = 46
-  AND "municipalityId" = 46017
-  AND "stationId" = 'GE-2026-29N460170001PS1'
-ORDER BY "sequence" ASC, "scrutinyDate" ASC, "candidacyId" ASC
-LIMIT 50;
-
--- Q5. Resultado total del proceso por candidatura
-SELECT "candidacyAcronym", "votes", "totalVotes", "percentage"
-FROM electoral_system."ProcessResult"
-WHERE "processId" = 'GE-2026-29N';
-\end{lstlisting}
-
-\noindent El resto del catálogo sigue el mismo principio: Q3 lee las
-incidencias de una mesa y Q4 los resultados de una candidatura desglosados por
-municipio. Además, \texttt{audit-results.sh} cruza los tres agregados
-(\texttt{STATION\_\allowbreak{}HAS\_\allowbreak{}RECORD\_\allowbreak{}RECORD}, \texttt{CANDIDACY\_\allowbreak{}RECEIVES\_\allowbreak{}VOTES\_\allowbreak{}RECORD} y \texttt{PROCESS\_\allowbreak{}HAS\_\allowbreak{}CANDIDACY\_\allowbreak{}CANDIDACY}) y
-comprueba que el total de votos de cada partido coincide en todos ellos.
-
+Las consultas de ejemplo del módulo de escrutinio se recogen, junto con las de
+los otros dos motores, en la sección~\ref{sec:consultas-ejemplo}.
 
 % =====================================================================
 \section{Estructura del proyecto y reproducción del sistema}
@@ -1462,53 +1353,53 @@ comprueba que el total de votos de cada partido coincide en todos ellos.
 % =====================================================================
 
 \subsection{Estructura del proyecto}
-El repositorio organiza el código en tres carpetas, una por motor, más los
-scripts de orquestación en la raíz. La estructura de directorios (omitiendo la
-carpeta de documentación) es la siguiente:
+El repositorio contiene tres directorios, uno por motor de base de datos, además
+de los scripts de orquestación situados en la raíz. Se muestra a continuación
+la estructura completa del código y los recursos de ejecución (se omiten los
+directorios de documentación y los archivos de PlantUML):
 
-\begin{Verbatim}[frame=single, rulecolor=\color{gray!45}, framesep=5pt, fontsize=\small, samepage=true]
-├── neo4j/
-│   ├── docker-compose.yml
-│   ├── scripts/
-│   │   ├── init-db.sh
-│   │   └── run-queries.sh
-│   └── dbcode/
-│       ├── setup.cypher
-│       └── queries.cypher
-├── mongodb/
-│   ├── docker-compose.yml
-│   ├── scripts/
-│   │   ├── init-cluster.sh
-│   │   └── run-queries.sh
-│   ├── dbcode/
-│   │   ├── schema.js
-│   │   └── queries.js
-│   └── draw/
-│       ├── draw.py
-│       └── eligibles.json
-├── cassandra/
-│   ├── docker-compose.yml
-│   ├── scripts/
-│   │   ├── init-cluster.sh
-│   │   ├── run-queries.sh
-│   │   └── audit-results.sh
-│   ├── dbcode/
-│   │   ├── schema.cql
-│   │   └── queries.cql
-│   └── processes/
-│       ├── simulate_results.py
-│       ├── run_queries.py
-│       ├── audit_results.py
-│       └── parties.json
-├── plantuml/
-│   ├── project.plantuml
-│   ├── neoj4.plantuml
-│   ├── mongodb.plantuml
-│   ├── cassandra.plantuml
-│   └── infra.plantuml
-├── init-all.sh
-└── delete-all.sh
-\end{Verbatim}
+\vspace{1.2\baselineskip}
+\begingroup
+\dirtree{%
+.1 {\faFolderOpen\ \textbf{proyecto/}}.
+.2 {\faFolder\ cassandra/}.
+.3 {\faFolder\ dbcode/}.
+.4 {\faFileCode\ queries.cql}.
+.4 {\faFileCode\ schema.cql}.
+.3 {\faFile\ docker-compose.yml}.
+.3 {\faFolder\ processes/}.
+.4 {\faFileCode\ audit\_results.py}.
+.4 {\faFile\ parties.json}.
+.4 {\faFileCode\ run\_queries.py}.
+.4 {\faFileCode\ simulate\_results.py}.
+.3 {\faFolder\ scripts/}.
+.4 {\faTerminal\ audit-results.sh}.
+.4 {\faTerminal\ init-cluster.sh}.
+.4 {\faTerminal\ run-queries.sh}.
+.2 {\faFile\ delete-all.sh}.
+.2 {\faFile\ init-all.sh}.
+.2 {\faFolder\ mongodb/}.
+.3 {\faFolder\ dbcode/}.
+.4 {\faFileCode\ queries.js}.
+.4 {\faFileCode\ schema.js}.
+.3 {\faFile\ docker-compose.yml}.
+.3 {\faFolder\ draw/}.
+.4 {\faFileCode\ draw.py}.
+.4 {\faFile\ eligibles.json}.
+.3 {\faFolder\ scripts/}.
+.4 {\faTerminal\ init-cluster.sh}.
+.4 {\faTerminal\ run-queries.sh}.
+.2 {\faFolder\ neo4j/}.
+.3 {\faFolder\ dbcode/}.
+.4 {\faFileCode\ queries.cypher}.
+.4 {\faFileCode\ setup.cypher}.
+.3 {\faFile\ docker-compose.yml}.
+.3 {\faFolder\ scripts/}.
+.4 {\faTerminal\ init-db.sh}.
+.4 {\faTerminal\ run-queries.sh}.
+}
+\endgroup
+\vspace{1.2\baselineskip}
 
 Cada motor empaqueta su \texttt{docker-compose.yml}, sus \textbf{scripts}
 (\texttt{scripts/}) y su \textbf{código de datos} (\texttt{dbcode/}, con el
@@ -1547,6 +1438,16 @@ mesa emite varios records incrementales, lo que suma decenas de miles de filas;
 generarlas de forma determinista a partir de una semilla es la única forma
 práctica de reproducir el escenario sin un volcado enorme.
 
+El modelo de datos asume que la aplicación que gestiona el sistema mantiene
+coherente la información de los nodos de Neo4j. La actualización del grafo para
+cada proceso electoral es una responsabilidad de la aplicación, no del esquema:
+el proyecto se limita al lado de la base de datos y trabaja sobre un grafo que
+se supone correcto. En Neo4j, Cypher resultó suficientemente expresivo para
+declarar restricciones, cargar los nodos y relaciones y formular las consultas,
+por lo que no fue necesario un fichero adicional de generación de código:
+\texttt{setup.cypher} es a la vez la definición ejecutable del modelo y su
+carga.
+
 \subsection{Reproducción del sistema}
 Todo el sistema se levanta desde cero con un único comando, que ejecuta los
 tres motores en orden (Neo4j $\rightarrow$ MongoDB $\rightarrow$ Cassandra) y
@@ -1575,13 +1476,127 @@ Pasos que realiza \texttt{init-all.sh}:
         \texttt{cassandra-driver} (\texttt{pip install neo4j pymongo
         cassandra-driver}). El script los comprueba al inicio.
   \item \textbf{Consultas.} Una vez cargado, cada motor dispone de su
-        \texttt{run-queries.sh}: \texttt{neo4j/scripts/run-queries.sh},
-        \texttt{mongodb/scripts/run-queries.sh} y
-        \texttt{cassandra/scripts/run-queries.sh}; en Cassandra,
-        \texttt{audit-results.sh} cruza los agregados.
+        \texttt{run-queries.sh}; su contenido y forma de ejecución se detallan
+        en la sección~\ref{sec:consultas-ejemplo}.
   \item \textbf{Limpieza.} \texttt{./delete-all.sh} elimina contenedores,
         volúmenes y redes de los tres motores.
 \end{itemize}
+
+\subsection{Consultas de ejemplo y ejecución}
+\label{sec:consultas-ejemplo}
+Todas las consultas se ejecutan una vez cargado el sistema con
+\texttt{./init-all.sh}. Cada motor incluye un script \texttt{run-queries.sh} que
+comprueba que el contenedor está en marcha, lanza el fichero de consultas
+correspondiente y muestra el resultado. A continuación se agrupan las consultas
+de los tres SGBD y la forma exacta de ejecutarlas.
+
+\subsubsection{Neo4j}
+El archivo \texttt{queries.cypher} recoge consultas que validan el grafo y
+demuestran los recorridos típicos del dominio. Se ejecutan desde el directorio
+\texttt{neo4j/}:
+
+\begin{lstlisting}
+cd neo4j
+./scripts/run-queries.sh
+\end{lstlisting}
+
+El script comprueba que el contenedor \texttt{neo4j} está en marcha y ejecuta
+\texttt{cypher-shell -d elections --fail-fast} pasándole el fichero por la
+entrada estándar. Por ejemplo, esta consulta obtiene el número de personas en
+edad de mesa (18--70 años) por municipio:
+
+\begin{lstlisting}
+MATCH (e:ElectionProcess {processId: 'GE-2026-29N'})
+  <-[:PARTICIPATES_IN]-(m:Municipality)
+  -[:CONTAINS]->(:ElectoralSection)<-[:REGISTERED_IN]-(per:Person)
+WHERE per.age >= 18 AND per.age <= 70
+RETURN m.name AS municipality, count(per) AS eligible
+ORDER BY eligible DESC LIMIT 20;
+\end{lstlisting}
+
+Y esta otra localiza a una persona concreta y devuelve el municipio al que
+pertenece su sección:
+
+\begin{lstlisting}
+MATCH (p:Person { name: 'Yassin', surname1: 'Pellicer', surname2: 'Lamla' })
+  -[:REGISTERED_IN]->(s:ElectoralSection)<-[:CONTAINS]-(m:Municipality)
+RETURN p.personId, p.age, s.sectionId, m.name;
+\end{lstlisting}
+
+Además, \texttt{queries.cypher} incluye consultas para listar las secciones de
+un municipio, sus mesas y las personas inscritas en una sección.
+
+\subsubsection{MongoDB}
+El archivo \texttt{queries.js} recoge cuatro consultas del módulo de sorteos. La
+tabla~\ref{tab:mongodb-consultas} indica qué devuelve cada una.
+
+\begin{table}[htbp]
+\centering
+\caption{Consultas incluidas en \texttt{queries.js}.}
+\label{tab:mongodb-consultas}
+\begin{tabular}{|C{0.05\textwidth}|L{0.90\textwidth}|}
+\hline
+\textbf{\#} & \textbf{Consulta} \\ \hline
+1 & Composición de una mesa: titulares y suplentes con sus nombres. \\ \hline
+2 & Sorteos de un proceso con semilla y hashes de auditoría. \\ \hline
+3 & Excusas pendientes con la persona y la mesa afectadas. \\ \hline
+4 & Excusas agrupadas por tipo o motivo. \\ \hline
+\end{tabular}
+\end{table}
+
+Se ejecutan desde el directorio \texttt{mongodb/}:
+
+\begin{lstlisting}
+cd mongodb
+./scripts/run-queries.sh
+\end{lstlisting}
+
+El script comprueba que \texttt{mongo1} está en marcha y ejecuta
+\texttt{mongosh} contra el replica set con
+\texttt{-{}-quiet -{}-file /dev/stdin}, pasándole el fichero por la entrada
+estándar. El modificador \texttt{-{}-file} es necesario porque, sin él,
+\texttt{mongosh} abre la REPL interactiva y evalúa línea a línea, lo que rompe
+las consultas multilínea.
+
+\subsubsection{Cassandra}
+El archivo \texttt{queries.cql} contiene siete consultas, una por cada tabla del
+módulo de escrutinio. Se ejecutan desde el directorio \texttt{cassandra/}:
+
+\begin{lstlisting}
+cd cassandra
+./scripts/run-queries.sh
+\end{lstlisting}
+
+El script llama a \texttt{processes/run\_queries.py}, que lee y separa las
+sentencias de \texttt{queries.cql}, se conecta al keyspace
+\texttt{electoral\_system}, ejecuta cada consulta y muestra su título y sus
+filas. Por ejemplo, la evolución del escrutinio de una mesa y el resultado total
+del proceso:
+
+\begin{lstlisting}
+-- Q1. Rastro del escrutinio de una mesa agrupado por lote y fecha
+SELECT "municipalityName", "sequence", "scrutinyDate", "candidacyAcronym",
+       "recordId", "totalVotes", "votes"
+FROM electoral_system."Record"
+WHERE "processId" = 'GE-2026-29N'
+  AND "provinceId" = 46
+  AND "municipalityId" = 46017
+  AND "stationId" = 'GE-2026-29N460170001PS1'
+ORDER BY "sequence" ASC, "scrutinyDate" ASC, "candidacyId" ASC
+LIMIT 50;
+
+-- Q4. Resultado total del proceso por candidatura
+SELECT "candidacyAcronym", "votes", "totalVotes", "percentage"
+FROM electoral_system."PROCESS_HAS_CANDIDACY_CANDIDACY"
+WHERE "processId" = 'GE-2026-29N';
+\end{lstlisting}
+
+El resto del catálogo cubre una consulta por tabla: Q2 lee las incidencias de una
+mesa, Q3 los resultados de una candidatura por municipio, Q5 los resultados de
+una mesa, Q6 el catálogo de candidaturas y Q7 las actas electorales. Además,
+\texttt{audit-results.sh} ejecuta \texttt{audit\_results.py} y cruza los tres
+agregados para comprobar que el total de votos de cada partido coincide en todos
+ellos.
 
 \section{Conclusiones}
 % =====================================================================
@@ -1631,73 +1646,126 @@ validación del escalado real de Cassandra y del failover de MongoDB bajo carga.
 \section{Anexo sobre utilización de IA generativa}
 % =====================================================================
 
-De acuerdo con las instrucciones de la asignatura, se describe a continuación
-el impacto que ha tenido la inteligencia artificial generativa en el desarrollo
-de este trabajo. La IA se ha empleado como apoyo: todas las decisiones de
-diseño y la validación final son responsabilidad del autor.
+El impacto que ha tenido la inteligencia artificial generativa en el desarrollo
+de este trabajo se describe a continuación. El proyecto se ha desarrollado
+mediante un flujo de trabajo agéntico, basado en chatbots y MCPs integrados en
+wrappers de IA que se explican a continuación. La IA se ha empleado como apoyo:
+todas las decisiones de diseño y la validación final son responsabilidad del
+autor.
 
 \begin{enumerate}
 
   \item \textbf{Tecnología utilizada.}
-  Se ha trabajado con \textbf{OpenCode}, un entorno de agente de codificación
-  basado en un modelo de lenguaje de gran tamaño (LLM), ejecutado desde
-  terminal y con acceso al repositorio y a un intérprete de comandos. El modelo
-  concreto es un LLM de la familia DeepSeek, en su variante orientada a
-  generación de código. Toda la interacción ha sido por escrito, en modo
-  conversacional y de agente (el asistente edita ficheros y ejecuta comandos por
-  sí mismo).
+  Se ha trabajado con \textbf{OpenCode}
+  \raisebox{-0.15em}{\includegraphics[height=1em]{opencode_logo_dark.png}},
+  un entorno de agente de codificación ejecutado desde terminal y con acceso al
+  repositorio y a un intérprete de comandos. OpenCode no incluye DeepSeek por
+  defecto: se conectó a la API de DeepSeek. El modelo utilizado fue
+  \textbf{DeepSeek V4.1 Flash 1017} en
+  aproximadamente el \textbf{90\,\%} de las interacciones y
+  \textbf{DeepSeek Pro} en el \textbf{10\,\%} restante. La interacción combina
+  dos modalidades de chatbot:
+  \begin{itemize}[noitemsep]
+    \item \textbf{Plan}: planificación de la estructura del proyecto y de las
+          decisiones de diseño de las bases de datos lógicas y de la
+          infraestructura.
+    \item \textbf{Build}: creación y aplicación de los cambios directamente
+          en el repositorio.
+  \end{itemize}
+  Además, se han usado agentes de ChatGPT en navegador en su modalidad gratuita
+  (\emph{Free tier}) para cambios puntuales en ficheros, extracción de
+  características y edición de diagramas UML. Todo el flujo se apoya en MCPs y
+  en las capacidades de agente de OpenCode: edición de ficheros, ejecución de
+  comandos \emph{shell} y ejecución de código.
 
-  \item \textbf{Herramientas y complementos.}
-  Además del chat, se han usado las capacidades de \emph{agente} de OpenCode:
-  edición directa de ficheros del repositorio, ejecución de comandos de
-  \emph{shell} (Docker, \texttt{docker compose}, \texttt{cqlsh},
-  \texttt{cypher-shell}, \texttt{mongosh}, \texttt{nodetool}) y ejecución de
-  código. También se han utilizado dos \emph{skills} incorporadas: una de
-  consulta sobre el propio OpenCode (configuración, agentes, proveedores) y
-  otra para reportar incidencias del entorno. No se ha desarrollado ningún
-  \emph{skill} o complemento personalizado: todo el soporte es el que trae la
-  herramienta por defecto, junto con subagentes especializados (exploración del
-  código y tareas generales) para delegar búsquedas concretas.
+  \begin{figure}[H]
+  \centering
+  \includegraphics[width=0.92\textwidth,height=0.40\textheight,keepaspectratio]{opencode.png}
+  \caption{Interfaz de OpenCode durante el desarrollo del proyecto: planificación
+  de cambios, ejecución de herramientas y verificación de resultados.}
+  \label{fig:opencode-interfaz}
+  \end{figure}
+
+  \item \textbf{Stack tecnológico.}
+  La IA recomendó el siguiente stack para el diseño de la solución, que se
+  adoptó en el proyecto:
+  \begin{itemize}[noitemsep]
+    \item \textbf{Docker}: contenedores y despliegue reproducible de los tres
+          motores y de sus clústeres.
+    \item \textbf{Python}: scripts de carga, simulación, consultas y auditoría.
+    \item \textbf{JavaScript}: definición de esquemas y consultas de MongoDB
+          mediante \texttt{mongosh}.
+  \end{itemize}
 
   \item \textbf{Objetivos para los que se utilizó la IA.}
-  La IA se ha usado para: (i) \emph{comprensión} de los conceptos de cada motor
-  (replica sets, factor de replicación, particionado, consistencia eventual);
-  (ii) \emph{diseño}, proponiendo esquemas y consultas a partir del modelo UML;
-  (iii) \emph{programación}, generando los scripts de carga y orquestación;
-  (iv) \emph{depuración}, localizando y corrigiendo errores de sintaxis y de
-  configuración; (v) \emph{documentación}, redactando esta memoria y los
-  diagramas; y (vi) \emph{comparación de alternativas}, como tablas
-  materializadas frente a agregación en consulta en Cassandra.
+  La IA se ha utilizado como apoyo en las siguientes tareas:
+  \begin{itemize}[noitemsep]
+    \item \textbf{Apoyo al diseño técnico.}
+          \begin{itemize}[noitemsep]
+            \item Traducción a esquemas físicos de la división modular y del
+                  modelo UML definidos por el autor.
+            \item Propuesta de claves de partición, \emph{clustering} e índices
+                  coherentes con las consultas previstas.
+            \item Contraste de alternativas de desnormalización y tablas
+                  materializadas dentro del diseño fijado por el autor.
+            \item Revisión de la coherencia entre tablas, relaciones y clases
+                  del UML.
+          \end{itemize}
+    \item \textbf{Programación.}
+          \begin{itemize}[noitemsep]
+            \item Generación de los esquemas \texttt{setup.cypher},
+                  \texttt{schema.js} y \texttt{schema.cql}.
+            \item Implementación de los scripts de carga y simulación
+                  (\texttt{draw.py} y \texttt{simulate\_results.py}).
+            \item Creación de scripts de consulta, auditoría y orquestación.
+            \item Redacción de los ficheros \texttt{docker-compose.yml}.
+          \end{itemize}
+    \item \textbf{Depuración y verificación.}
+          \begin{itemize}[noitemsep]
+            \item Localización de errores de sintaxis en Cypher, JavaScript y
+                  CQL.
+            \item Corrección de problemas de configuración de los clústeres y
+                  de las conexiones entre motores.
+            \item Detección de nombres de tablas o campos incoherentes con el
+                  modelo UML.
+            \item Comprobación de resultados mediante consultas y scripts de
+                  auditoría.
+          \end{itemize}
+    \item \textbf{Documentación.}
+          \begin{itemize}[noitemsep]
+            \item Redacción y estructuración de esta memoria.
+            \item Elaboración de diagramas PlantUML de clases y de secuencia.
+            \item Generación de tablas comparativas y ejemplos de consultas.
+          \end{itemize}
+    \item \textbf{Comparación de alternativas.}
+          \begin{itemize}[noitemsep]
+            \item Tablas materializadas frente a agregación en consulta en
+                  Cassandra.
+            \item Modelo documental, grafo y \emph{wide-column} para cada parte
+                  del dominio.
+            \item Distintas estrategias de particionado, indexación y
+                  desnormalización.
+          \end{itemize}
+  \end{itemize}
 
   \item \textbf{Grado de intervención de la IA.}
-  La IA ha generado y revisado la práctica totalidad del código operativo:
-  \texttt{setup.cypher} y \texttt{queries.cypher} (Neo4j), \texttt{schema.js} y
-  \texttt{queries.js} (MongoDB), \texttt{schema.cql} y \texttt{queries.cql}
-  (Cassandra), los scripts Python (\texttt{draw.py},
-  \texttt{simulate\_results.py}, \texttt{run\_queries.py},
-  \texttt{audit\_results.py}), los scripts de shell (\texttt{init-cluster.sh},
-  \texttt{init-db.sh}, \texttt{run-queries.sh}, \texttt{audit-results.sh},
-  \texttt{init-all.sh}, \texttt{delete-all.sh}), los ficheros
-  \texttt{docker-compose.yml} y los diagramas PlantUML. El autor ha definido el
-  modelo conceptual (UML), el reparto entre motores, los requisitos funcionales
-  y no funcionales, y ha revisado y validado cada pieza generada. La IA también
-  realizó tareas de refactorización (traducción de comentarios al inglés,
-  renombrado de tablas para alinearlas con el UML y simplificación de scripts)
-  propuestas y supervisadas por el autor.
-
-  \item \textbf{Influencia sobre las decisiones de diseño.}
-  Las decisiones de diseño (qué motor para qué dato, el modelo UML, la
-  identidad jerárquica de sección y mesa) son del autor. La IA ha influido en
-  decisiones de modelado más finas, razonando alternativas: en Cassandra, el
-  uso de las \emph{tablas materializadas} \texttt{STATION\_\allowbreak{}HAS\_\allowbreak{}RECORD\_\allowbreak{}RECORD},
-  \texttt{CANDIDACY\_\allowbreak{}RECEIVES\_\allowbreak{}VOTES\_\allowbreak{}RECORD} y \texttt{PROCESS\_\allowbreak{}HAS\_\allowbreak{}CANDIDACY\_\allowbreak{}CANDIDACY} derivadas de
-  \texttt{Record} en lugar de agregar en consulta, limitándolas a las que
-  responden al catálogo de consultas, y el alineamiento de los
-  nombres de las tablas con las clases y relaciones del UML; en MongoDB, el
-  índice único \texttt{(drawId, role, type, order)} para impedir cargos
-  duplicados; y en el despliegue, el arranque secuencial de los nodos Cassandra
-  y el ajuste de \texttt{ring\_delay\_ms} y
-  \texttt{skip\_wait\_for\_gossip\_to\_settle}.
+  \begin{itemize}[noitemsep]
+    \item \textbf{Ideas.} La idea del proyecto, su orientación y la división
+          modular (sorteo, escrutinio y organización territorial) son del autor,
+          surgidas a raíz de las elecciones celebradas recientemente en su país.
+          También son suyos el primer esbozo del UML, las secciones del proyecto
+          y los detalles posteriores de implementación, como la creación de
+          identificadores únicos para las \emph{polling stations}, así como la
+          resolución de los problemas que surgieron durante el desarrollo.
+    \item \textbf{Implementación técnica.} La IA realizó la labor mecánica:
+          generación de los esquemas (\texttt{setup.cypher}, \texttt{schema.js},
+          \texttt{schema.cql}), de los scripts de carga, consulta y auditoría
+          (\texttt{draw.py}, \texttt{simulate\_results.py},
+          \texttt{run\_queries.py}, \texttt{audit\_results.py}), de los scripts
+          de shell y de la configuración de contenedores. El autor revisó y
+          validó esa implementación y los scripts que pueblan las bases de datos
+          para asegurar su coherencia con las ideas y el diseño del proyecto.
+  \end{itemize}
 
   \item \textbf{Mecanismos de verificación de las respuestas.}
   Cada propuesta de la IA se ha verificado ejecutándola contra el entorno real:
@@ -1709,13 +1777,23 @@ diseño y la validación final son responsabilidad del autor.
   motor.
 
   \item \textbf{Errores, respuestas incorrectas o alucinaciones detectadas.}
-  Se detectaron alucinaciones en nombres de opciones y de propiedades de
-  configuración (por ejemplo, propiedades JVM de Cassandra o banderas de
-  \texttt{mongosh}), y algunas respuestas iniciales con sintaxis inválida. Se
-  detectaron porque no compilaban o no se comportaban como se describía, y se
-  corrigieron consultando la documentación oficial y probando el resultado
-  real. En ocasiones la IA asumió nombres de tablas o parámetros que no
-  coincidían con el modelo, lo que obligó a alinearlos a posteriori con el UML.
+  Se detectaron varios tipos de fallos:
+  \begin{itemize}[noitemsep]
+    \item Nombres de opciones o propiedades de configuración inexistentes
+          (por ejemplo, propiedades JVM de Cassandra o banderas de
+          \texttt{mongosh}) y respuestas iniciales con sintaxis inválida.
+    \item En ocasiones rompía el fichero \texttt{.tex} al editar la memoria,
+          dejando el documento sin compilar o con entornos mal cerrados.
+    \item Se equivocaba de imagen al incluir o referenciar figuras, usando
+          archivos que no correspondían a la sección.
+    \item Editaba partes no relacionadas con lo pedido, lo que obligó a revisar
+          y revertir cambios.
+    \item Asumía nombres de tablas o parámetros que no coincidían con el
+          modelo, lo que obligó a alinearlos posteriormente con el UML.
+  \end{itemize}
+  Estos fallos se detectaron al compilar, ejecutar o revisar el resultado y se
+  corrigieron consultando la documentación oficial, comparando con el diseño y
+  probando de nuevo.
 
   \item \textbf{Ventajas respecto a no haber utilizado IA.}
   Aceleró notablemente la generación de código repetitivo (esquemas, scripts y
@@ -1724,22 +1802,19 @@ diseño y la validación final son responsabilidad del autor.
   reduciendo el tiempo total de desarrollo y facilitando una comprensión más
   rápida de tecnologías que se veían por primera vez.
 
-  \item \textbf{Desventajas, riesgos o costes.}
-  Riesgo de dependencia y de aceptar respuestas plausibles pero incorrectas;
-  alucinaciones y respuestas desactualizadas; velocidad de razonamiento
-  limitada en tareas largas; pérdida parcial de comprensión si no se contrasta
-  lo generado; y un tiempo de revisión y verificación no despreciable, que en
-  configuraciones de infraestructura resultó imprescindible.
-
-  \item \textbf{Conclusión crítica.}
-  Se recomienda el uso de IA para comprender conceptos, generar y depurar
-  código repetitivo, explorar alternativas y redactar documentación, siempre
-  como apoyo y con verificación posterior. No se recomienda delegar sin
-  revisión las decisiones arquitectónicas, el modelado de datos ni la
-  configuración de infraestructura o seguridad, porque es ahí donde se
-  concentran las respuestas plausibles pero erróneas y donde el coste de un
-  error es mayor.
-
 \end{enumerate}
+
+\medskip
+\noindent
+En definitiva, el stack de IA utilizado ha resultado \textbf{muy, muy
+económico}: el coste total de la asistencia y de la generación se sitúa en
+torno a \textbf{3 dólares} gastados en consultas y prompts. El valor generado
+durante el desarrollo (código, esquemas, consultas, documentación, diagramas y
+depuración) ha sido muy superior a ese coste. La IA permitió acelerar el trabajo
+mecánico y explorar alternativas con rapidez, pero siempre bajo la dirección y
+la revisión del autor, que conservó las decisiones de diseño y la validación
+final. El balance es, por tanto, claramente positivo: la herramienta aportó
+velocidad y cobertura, mientras que el criterio y la responsabilidad sobre el
+resultado permanecieron en el autor.
 
 \end{document}

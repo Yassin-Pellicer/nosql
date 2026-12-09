@@ -1,0 +1,29 @@
+@startuml DrawSequence
+title Secuencia - Sorteo de miembros de mesa (draw.py)
+
+actor "Ayuntamiento" as Op
+participant "draw.py" as Draw
+database "Neo4j" as Neo
+database "MongoDB" as Mongo
+
+Op -> Draw : Solicitar sorteo
+Draw -> Neo : Leer personas elegibles (age >= 18) y mesas
+Neo --> Draw : Personas, secciones y mesas
+Draw -> Draw : Agrupar la población por sección
+Draw -> Draw : Selección determinista por mesa\n(seed = SEED:stationId)
+Draw -> Draw : Calcular populationHash y resultHash
+
+Draw -> Mongo : Upsert persons
+Draw -> Mongo : Insert draws
+Draw -> Mongo : Insert assignments
+Draw -> Mongo : Insert notifications
+Draw -> Mongo : Insert excuses
+Mongo --> Draw : Confirmación
+
+note over Mongo
+  La auditoría queda registrada en draws:
+  seed, populationHash y resultHash.
+end note
+
+Draw --> Op : Sorteo y designaciones generados
+@enduml

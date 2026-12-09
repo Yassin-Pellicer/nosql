@@ -1,0 +1,36 @@
+@startuml ScrutinySequence
+title Secuencia - Recuento y escrutinio (Cassandra)
+
+actor "Mesa Electoral" as Mesa
+participant "Recepción\n(simulate_results.py)" as Ingest
+participant "Validador de actas" as Val
+database "Cassandra" as DB
+participant "Consolidación" as Cons
+actor "Junta Electoral" as Junta
+actor "Administración electoral" as Panel
+
+Mesa -> Ingest : Enviar acta y resultados
+Ingest -> Val : Validar datos recibidos
+Val -> Val : Comprobar mesa, totales, versión e idempotencia
+
+alt Acta válida
+    Val -> DB : INSERT ElectoralMinute
+    Val -> DB : INSERT Record (records incrementales)
+    Val -> DB : Insertar o actualizar agregados\n(STATION_HAS_RECORD_RECORD,\nCANDIDACY_RECEIVES_VOTES_RECORD,\nPROCESS_HAS_CANDIDACY_CANDIDACY)
+    DB --> Val : Confirmación
+    Val --> Ingest : Acta aceptada
+else Acta no válida
+    Val --> Ingest : Rechazo o solicitud de revisión
+end
+
+Cons -> DB : Leer Record por mesa
+DB --> Cons : Records acumulados
+Cons -> Cons : Consolidar por mesa, candidatura y proceso
+Cons -> DB : Actualizar agregados
+
+Panel -> DB : Consultar resultados
+DB --> Panel : Resultados provisionales
+
+Junta -> DB : Consultar actas, records y agregados
+DB --> Junta : Evidencias del escrutinio
+@enduml
