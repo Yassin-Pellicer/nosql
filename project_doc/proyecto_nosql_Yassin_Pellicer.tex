@@ -545,7 +545,7 @@ No se modela en el UML una entidad de resultado por candidatura y mesa: al ser
 \texttt{votes} acumulado, el resultado de una candidatura en una mesa se deriva
 directamente de su \texttt{Record} de mayor \texttt{sequence} para esa mesa. En
 la implementación, ese resultado se materializa en el agregado
-\texttt{StationResult} para evitar recalcularlo en cada consulta, sin
+\texttt{STATION\_\allowbreak{}HAS\_\allowbreak{}RECORD\_\allowbreak{}RECORD} para evitar recalcularlo en cada consulta, sin
 convertirlo en una entidad del dominio.
 
 \begin{longtable}{|L{0.330\textwidth}|L{0.620\textwidth}|}
@@ -1296,13 +1296,9 @@ Q5 & Resultado total del proceso por candidatura & proceso \\ \hline
 
 \end{longtable}
 
-La figura~\ref{fig:cassandra-uml} muestra las clases del módulo de escrutinio
-y sus relaciones, y la tabla~\ref{tab:tablas-cassandra} las tablas lógicas con
-su clave de partición.
-
 \begin{figure}[H]
 \centering
-\includegraphics[width=\textwidth,height=0.3\textheight,keepaspectratio]{cassandra.png}
+\includegraphics[width=\textwidth,height=0.30\textheight,keepaspectratio]{cassandra.png}
 \caption{Diagrama lógico del módulo de escrutinio (Cassandra): clases y
 relaciones.}
 \label{fig:cassandra-uml}
@@ -1323,13 +1319,13 @@ incremental del recuento, un registro por candidatura cada 100 votos. \\ \hline
 actas recibidas y su estado. \\ \hline
 \texttt{Incident} & process, province, municipality & Clase del UML: incidencias
 por mesa. \\ \hline
-\texttt{StationResult} & process, province, municipality & Agregado
+\texttt{STATION\_\allowbreak{}HAS\_\allowbreak{}RECORD\_\allowbreak{}RECORD} & process, province, municipality & Agregado
 materializado: relación mesa--candidatura con el municipio, las siglas y los
 votos de cada candidatura en una mesa. \\ \hline
-\texttt{CandidacyResult} & process, candidacy & Agregado materializado:
+\texttt{CANDIDACY\_\allowbreak{}RECEIVES\_\allowbreak{}VOTES\_\allowbreak{}RECORD} & process, candidacy & Agregado materializado:
 relación candidatura--mesa con el municipio, las siglas y los votos de una
 candidatura en todas sus mesas. \\ \hline
-\texttt{ProcessResult} & process & Agregado materializado: resultado total del
+\texttt{PROCESS\_\allowbreak{}HAS\_\allowbreak{}CANDIDACY\_\allowbreak{}CANDIDACY} & process & Agregado materializado: resultado total del
 proceso por candidatura, con votos, total y porcentaje. \\ \hline
 
 \end{longtable}
@@ -1353,15 +1349,19 @@ particionado.
 
 \noindent Las cuatro primeras tablas son las clases del UML; las tres últimas
 no son entidades del dominio, sino \textbf{agregados materializados} que
-representan relaciones entre esas clases. \texttt{StationResult} materializa
-la relación mesa--candidatura con el total de votos de cada candidatura en una
-mesa; \texttt{CandidacyResult} materializa esa misma relación en el sentido
-inverso, con la candidatura como clave de partición; y \texttt{ProcessResult}
-agrega el resultado total del proceso por candidatura. Solo estos tres
-agregados son necesarios para resolver el conjunto de consultas Q1--Q5: Q1,
-Q4 y Q5 los leen directamente, mientras que Q2 y Q3 se resuelven sobre las
-clases \texttt{Record} e \texttt{Incident}. Se evitan así los agregados por
-provincia y tipo de voto, que no responden a ninguna consulta del sistema.
+representan relaciones entre esas clases. Los agregados se nombran con el
+patrón \texttt{TABLA\_RELACIÓN\_TABLA} en mayúsculas: a la izquierda la tabla
+de origen, en el centro el nombre de la relación UML y a la derecha la tabla
+destino. \texttt{STATION\_\allowbreak{}HAS\_\allowbreak{}RECORD\_\allowbreak{}RECORD} resume los records de una
+mesa, con el total de votos de cada candidatura;
+\texttt{CANDIDACY\_\allowbreak{}RECEIVES\_\allowbreak{}VOTES\_\allowbreak{}RECORD} materializa la misma información
+con la candidatura como clave de partición; y
+\texttt{PROCESS\_\allowbreak{}HAS\_\allowbreak{}CANDIDACY\_\allowbreak{}CANDIDACY} agrega el resultado total
+del proceso por candidatura. Solo estos tres agregados son necesarios para
+resolver el conjunto de consultas Q1--Q5: Q1, Q4 y Q5 los leen directamente,
+mientras que Q2 y Q3 se resuelven sobre las clases \texttt{Record} e
+\texttt{Incident}. Se evitan así los agregados por provincia y tipo de voto,
+que no responden a ninguna consulta del sistema.
 Los agregados se calculan a partir de \texttt{Record}, tomando el
 \texttt{votes} del record de mayor \texttt{sequence} de cada candidatura en
 cada mesa; la fuente de verdad del escrutinio son los records incrementales,
@@ -1383,7 +1383,7 @@ leyendo una sola partición. Q1, Q4 y Q5 fijan las tres únicas claves de acceso
 que necesitan agregados (mesa, candidatura y proceso); Q2 y Q3 se satisfacen
 directamente con las clases \texttt{Record} e \texttt{Incident} porque su clave
 ya coincide con el patrón de lectura. Por eso solo se materializan
-\texttt{StationResult}, \texttt{CandidacyResult} y \texttt{ProcessResult}, y no
+\texttt{STATION\_\allowbreak{}HAS\_\allowbreak{}RECORD\_\allowbreak{}RECORD}, \texttt{CANDIDACY\_\allowbreak{}RECEIVES\_\allowbreak{}VOTES\_\allowbreak{}RECORD} y \texttt{PROCESS\_\allowbreak{}HAS\_\allowbreak{}CANDIDACY\_\allowbreak{}CANDIDACY}, y no
 agregados intermedios por provincia o tipo de voto: mantener tablas que ninguna
 consulta utiliza solo añadiría escrituras y coste de consistencia durante la
 noche electoral. Esta correspondencia entre consulta y tabla explica que el
@@ -1452,7 +1452,7 @@ WHERE "processId" = 'GE-2026-29N';
 \noindent El resto del catálogo sigue el mismo principio: Q3 lee las
 incidencias de una mesa y Q4 los resultados de una candidatura desglosados por
 municipio. Además, \texttt{audit-results.sh} cruza los tres agregados
-(\texttt{StationResult}, \texttt{CandidacyResult} y \texttt{ProcessResult}) y
+(\texttt{STATION\_\allowbreak{}HAS\_\allowbreak{}RECORD\_\allowbreak{}RECORD}, \texttt{CANDIDACY\_\allowbreak{}RECEIVES\_\allowbreak{}VOTES\_\allowbreak{}RECORD} y \texttt{PROCESS\_\allowbreak{}HAS\_\allowbreak{}CANDIDACY\_\allowbreak{}CANDIDACY}) y
 comprueba que el total de votos de cada partido coincide en todos ellos.
 
 
@@ -1605,8 +1605,8 @@ De la implementación se extraen varias conclusiones:
   \item El modelado en Cassandra es \textbf{orientado a consultas}: se diseñan
         tablas para que cada consulta lea una única partición, aceptando la
         denormalización y únicamente los agregados materializados que responden
-        a una consulta (\texttt{StationResult}, \texttt{CandidacyResult} y
-        \texttt{ProcessResult}).
+        a una consulta (\texttt{STATION\_\allowbreak{}HAS\_\allowbreak{}RECORD\_\allowbreak{}RECORD}, \texttt{CANDIDACY\_\allowbreak{}RECEIVES\_\allowbreak{}VOTES\_\allowbreak{}RECORD} y
+        \texttt{PROCESS\_\allowbreak{}HAS\_\allowbreak{}CANDIDACY\_\allowbreak{}CANDIDACY}).
   \item La \textbf{carga dinámica} de datos, lejos de ser una limitación, es
         una consecuencia del diseño: el sorteo necesita leer la elegibilidad del
         grafo en tiempo de ejecución y los resultados simulados son demasiado
@@ -1689,8 +1689,8 @@ diseño y la validación final son responsabilidad del autor.
   Las decisiones de diseño (qué motor para qué dato, el modelo UML, la
   identidad jerárquica de sección y mesa) son del autor. La IA ha influido en
   decisiones de modelado más finas, razonando alternativas: en Cassandra, el
-  uso de las \emph{tablas materializadas} \texttt{StationResult},
-  \texttt{CandidacyResult} y \texttt{ProcessResult} derivadas de
+  uso de las \emph{tablas materializadas} \texttt{STATION\_\allowbreak{}HAS\_\allowbreak{}RECORD\_\allowbreak{}RECORD},
+  \texttt{CANDIDACY\_\allowbreak{}RECEIVES\_\allowbreak{}VOTES\_\allowbreak{}RECORD} y \texttt{PROCESS\_\allowbreak{}HAS\_\allowbreak{}CANDIDACY\_\allowbreak{}CANDIDACY} derivadas de
   \texttt{Record} en lugar de agregar en consulta, limitándolas a las que
   responden al catálogo de consultas, y el alineamiento de los
   nombres de las tablas con las clases y relaciones del UML; en MongoDB, el

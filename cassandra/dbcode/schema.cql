@@ -13,7 +13,7 @@ CREATE TABLE IF NOT EXISTS electoral_system."Candidacy" (
     PRIMARY KEY (("processId"), "candidacyId")
 );
 
-CREATE TABLE IF NOT EXISTS electoral_system."StationResult" (
+CREATE TABLE IF NOT EXISTS electoral_system."STATION_HAS_RECORD_RECORD" (
     "processId"        TEXT,
     "provinceId"       INT,
     "municipalityId"   INT,
@@ -31,7 +31,7 @@ CREATE TABLE IF NOT EXISTS electoral_system."StationResult" (
     )
 );
 
-CREATE TABLE IF NOT EXISTS electoral_system."CandidacyResult" (
+CREATE TABLE IF NOT EXISTS electoral_system."CANDIDACY_RECEIVES_VOTES_RECORD" (
     "processId"        TEXT,
     "candidacyId"      UUID,
     "candidacyName"    TEXT,
@@ -49,7 +49,7 @@ CREATE TABLE IF NOT EXISTS electoral_system."CandidacyResult" (
     )
 );
 
-CREATE TABLE IF NOT EXISTS electoral_system."ProcessResult" (
+CREATE TABLE IF NOT EXISTS electoral_system."PROCESS_HAS_CANDIDACY_CANDIDACY" (
     "processId"        TEXT,
     "candidacyId"      UUID,
     "candidacyName"    TEXT,

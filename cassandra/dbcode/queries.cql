@@ -3,7 +3,7 @@
 
 -- Q1. Results of one polling station: votes obtained by each candidacy.
 SELECT "municipalityName", "candidacyAcronym", "votes", "scrutinyDate"
-FROM electoral_system."StationResult"
+FROM electoral_system."STATION_HAS_RECORD_RECORD"
 WHERE "processId" = 'GE-2026-29N'
   AND "provinceId" = 46
   AND "municipalityId" = 46017
@@ -32,7 +32,7 @@ WHERE "processId" = 'GE-2026-29N'
 
 -- Q4. Results of one candidacy by municipality in a province.
 SELECT "candidacyAcronym", "municipalityName", SUM("votes") AS "votes"
-FROM electoral_system."CandidacyResult"
+FROM electoral_system."CANDIDACY_RECEIVES_VOTES_RECORD"
 WHERE "processId" = 'GE-2026-29N'
   AND "candidacyId" = 9b433a1f-00a5-5051-8a4b-4b628ce85376
   AND "provinceId" = 46
@@ -41,5 +41,5 @@ ORDER BY "municipalityId" ASC;
 
 -- Q5. Total result of the voting process per candidacy.
 SELECT "candidacyAcronym", "votes", "totalVotes", "percentage"
-FROM electoral_system."ProcessResult"
+FROM electoral_system."PROCESS_HAS_CANDIDACY_CANDIDACY"
 WHERE "processId" = 'GE-2026-29N';

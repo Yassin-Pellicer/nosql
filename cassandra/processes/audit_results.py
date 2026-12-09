@@ -8,9 +8,9 @@ KEYSPACE = "electoral_system"
 DEFAULT_PROCESS = "GE-2026-29N"
 
 TABLES = [
-    ("StationResult", "Station"),
-    ("CandidacyResult", "Candidacy"),
-    ("ProcessResult", "Process"),
+    ("STATION_HAS_RECORD_RECORD", "Station"),
+    ("CANDIDACY_RECEIVES_VOTES_RECORD", "Candidacy"),
+    ("PROCESS_HAS_CANDIDACY_CANDIDACY", "Process"),
 ]
 
 
