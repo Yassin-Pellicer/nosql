@@ -20,7 +20,7 @@ FROM electoral_system."Incident"
 WHERE "processId" = 'GE-2026-29N'
   AND "provinceId" = 46
   AND "municipalityId" = 46250
-  AND "stationId" = 'GE-2026-29N462500002PS1';
+  AND "stationId" = 'GE-2026-29N462500003PS1';
 
 -- Q3. Results of one candidacy by municipality in a province.
 SELECT "candidacyAcronym", "municipalityName", SUM("votes") AS "votes"
@@ -36,24 +36,8 @@ SELECT "candidacyAcronym", "votes", "totalVotes", "percentage"
 FROM electoral_system."PROCESS_HAS_CANDIDACY_CANDIDACY"
 WHERE "processId" = 'GE-2026-29N';
 
--- Q5. Results of one polling station: votes obtained by each candidacy.
-SELECT "municipalityName", "candidacyAcronym", "votes", "scrutinyDate"
-FROM electoral_system."STATION_HAS_RECORD_RECORD"
-WHERE "processId" = 'GE-2026-29N'
-  AND "provinceId" = 46
-  AND "municipalityId" = 46017
-  AND "stationId" = 'GE-2026-29N460170001PS1';
-
--- Q6. Candidacy catalogue for the electoral process.
+-- Q5. Candidacy catalogue for the electoral process.
 SELECT "candidacyId", "acronym", "name", "type"
 FROM electoral_system."Candidacy"
 WHERE "processId" = 'GE-2026-29N';
 
--- Q7. Electoral minutes received from one polling station.
-SELECT "municipalityId", "stationId", "minuteId", "scrutinyDate",
-       "receptionDate", "status", "documentHash", "version"
-FROM electoral_system."ElectoralMinute"
-WHERE "processId" = 'GE-2026-29N'
-  AND "provinceId" = 46
-  AND "municipalityId" = 46017
-  AND "stationId" = 'GE-2026-29N460170001PS1';

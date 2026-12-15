@@ -13,24 +13,6 @@ CREATE TABLE IF NOT EXISTS electoral_system."Candidacy" (
     PRIMARY KEY (("processId"), "candidacyId")
 );
 
-CREATE TABLE IF NOT EXISTS electoral_system."STATION_HAS_RECORD_RECORD" (
-    "processId"        TEXT,
-    "provinceId"       INT,
-    "municipalityId"   INT,
-    "municipalityName" TEXT,
-    "stationId"        TEXT,
-    "candidacyId"      UUID,
-    "candidacyName"    TEXT,
-    "candidacyAcronym" TEXT,
-    "votes"            BIGINT,
-    "scrutinyDate"     TIMESTAMP,
-    PRIMARY KEY (
-        ("processId", "provinceId", "municipalityId"),
-        "stationId",
-        "candidacyId"
-    )
-);
-
 CREATE TABLE IF NOT EXISTS electoral_system."CANDIDACY_RECEIVES_VOTES_RECORD" (
     "processId"        TEXT,
     "candidacyId"      UUID,
@@ -80,24 +62,6 @@ CREATE TABLE IF NOT EXISTS electoral_system."Record" (
         "sequence",
         "scrutinyDate",
         "candidacyId"
-    )
-);
-
-CREATE TABLE IF NOT EXISTS electoral_system."ElectoralMinute" (
-    "processId"      TEXT,
-    "provinceId"     INT,
-    "municipalityId" INT,
-    "stationId"      TEXT,
-    "minuteId"      UUID,
-    "scrutinyDate"   TIMESTAMP,
-    "receptionDate"  TIMESTAMP,
-    "status"         TEXT,
-    "documentHash"   TEXT,
-    "version"        INT,
-    PRIMARY KEY (
-        ("processId", "provinceId", "municipalityId"),
-        "stationId",
-        "minuteId"
     )
 );
 

@@ -1,10 +1,10 @@
 import argparse
-import hashlib
 import json
 import math
 import random
 import uuid
 from collections import Counter, defaultdict
+from dataclasses import dataclass, field, fields
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -24,16 +24,8 @@ KEYSPACE = "electoral_system"
 
 SEED = 20261129
 NOISE_SIGMA = 0.30
-
-TABLES = [
-    "Candidacy",
-    "STATION_HAS_RECORD_RECORD",
-    "CANDIDACY_RECEIVES_VOTES_RECORD",
-    "PROCESS_HAS_CANDIDACY_CANDIDACY",
-    "Record",
-    "ElectoralMinute",
-    "Incident",
-]
+SCRUTINY_WINDOW = timedelta(hours=3)
+BATCH_SIZE = 100
 
 INCIDENT_REASONS = [
     "Delay in opening the polling station",
@@ -43,24 +35,125 @@ INCIDENT_REASONS = [
     "Replacement of a member during the scrutiny",
 ]
 
+INSERT_COLUMNS = {
+    "candidacies": ("Candidacy", (
+        "processId", "candidacyId", "name", "acronym", "type",
+    )),
+    "candidacy_results": ("CANDIDACY_RECEIVES_VOTES_RECORD", (
+        "processId", "candidacyId", "candidacyName", "candidacyAcronym",
+        "provinceId", "municipalityId", "municipalityName", "stationId",
+        "votes",
+    )),
+    "process_results": ("PROCESS_HAS_CANDIDACY_CANDIDACY", (
+        "processId", "candidacyId", "candidacyName", "candidacyAcronym",
+        "votes", "totalVotes", "percentage",
+    )),
+    "records": ("Record", (
+        "processId", "provinceId", "municipalityId", "municipalityName",
+        "stationId", "candidacyId", "candidacyName", "candidacyAcronym",
+        "recordId", "sequence", "scrutinyDate", "totalVotes", "votes",
+    )),
+    "incidents": ("Incident", (
+        "processId", "provinceId", "municipalityId", "municipalityName",
+        "stationId", "incidentId", "description", "date", "status",
+    )),
+}
 
-def load_config(path):
+
+@dataclass(frozen=True)
+class Party:
+    acronym: str
+    name: str
+    type: str
+    share: float
+
+
+@dataclass(frozen=True)
+class Config:
+    process_id: str
+    election_date: datetime
+    turnout_mean: float
+    turnout_std: float
+    parties: list[Party]
+    candidacy_ids: dict[str, uuid.UUID]
+
+
+@dataclass
+class Station:
+    station_id: str
+    section_id: str
+    province_id: int
+    municipality_id: int
+    municipality_name: str
+    eligible: int
+    census: int = 0
+    start: datetime | None = None
+    end: datetime | None = None
+
+
+@dataclass(frozen=True)
+class Record:
+    party_index: int
+    sequence: int
+    scrutiny_date: datetime
+    total_votes: int
+    votes: int
+
+
+@dataclass
+class StationOutcome:
+    counts: list[int]
+    records: list[Record]
+    total_votes: int
+
+
+@dataclass
+class RowBuffer:
+    candidacies: list = field(default_factory=list)
+    candidacy_results: list = field(default_factory=list)
+    process_results: list = field(default_factory=list)
+    records: list = field(default_factory=list)
+    incidents: list = field(default_factory=list)
+
+    def flush(self, session, statements, concurrency=64):
+        for batch in fields(self):
+            rows = getattr(self, batch.name)
+            if rows:
+                execute_concurrent(
+                    session,
+                    [(statements[batch.name], row) for row in rows],
+                    concurrency=concurrency,
+                    raise_on_first_error=True,
+                )
+
+
+def load_config(path) -> Config:
     with open(path, encoding="utf-8") as f:
         cfg = json.load(f)
 
     process_id = cfg["processId"]
-    election_date = datetime.fromisoformat(cfg["electionDate"] + "T20:00:00+00:00")
+    raw_parties = cfg["parties"]
+    share_total = sum(p["share"] for p in raw_parties)
+    parties = [
+        Party(p["acronym"], p["name"], p["type"], p["share"] / share_total)
+        for p in raw_parties
+    ]
     turnout = cfg.get("turnout", {"mean": 0.75, "std": 0.03})
-    parties = cfg["parties"]
 
-    total = sum(p["share"] for p in parties)
-    for p in parties:
-        p["share"] /= total
+    return Config(
+        process_id=process_id,
+        election_date=datetime.fromisoformat(cfg["electionDate"] + "T20:00:00+00:00"),
+        turnout_mean=turnout["mean"],
+        turnout_std=turnout["std"],
+        parties=parties,
+        candidacy_ids={
+            p.acronym: uuid.uuid5(uuid.NAMESPACE_URL, f"{process_id}:{p.acronym}")
+            for p in parties
+        },
+    )
 
-    return process_id, election_date, turnout, parties
 
-
-def get_stations(neo):
+def load_stations() -> list[Station]:
     query = (
         "MATCH (s:ElectoralSection)-[:CONTAINS]->(ps:PollingStation) "
         "MATCH (m:Municipality)-[:CONTAINS]->(s) "
@@ -73,8 +166,34 @@ def get_stations(neo):
         "pr.provinceId AS provinceId, eligible "
         "ORDER BY ps.stationId"
     )
-    with neo.session(database=NEO4J_DB) as session:
-        return [dict(r) for r in session.run(query)]
+    driver = GraphDatabase.driver(NEO4J_URI, auth=None)
+    try:
+        with driver.session(database=NEO4J_DB) as session:
+            return [
+                Station(
+                    station_id=row["stationId"],
+                    section_id=row["sectionId"],
+                    province_id=int(row["provinceId"]),
+                    municipality_id=int(row["municipalityId"]),
+                    municipality_name=row["municipalityName"],
+                    eligible=row["eligible"],
+                )
+                for row in session.run(query)
+            ]
+    finally:
+        driver.close()
+
+
+def assign_censuses(stations: list[Station]):
+    by_section = defaultdict(list)
+    for station in stations:
+        by_section[station.section_id].append(station)
+
+    for section_stations in by_section.values():
+        section_stations.sort(key=lambda s: s.station_id)
+        base, extra = divmod(section_stations[0].eligible, len(section_stations))
+        for index, station in enumerate(section_stations):
+            station.census = base + (1 if index < extra else 0)
 
 
 def allocate_votes(total, weights):
@@ -88,104 +207,97 @@ def allocate_votes(total, weights):
     return floors
 
 
-def simulate_station(station, parties, turnout, census):
-    rng = random.Random(f"{SEED}:{station['stationId']}")
+def simulate_station(station: Station, config: Config) -> StationOutcome | None:
+    rng = random.Random(f"{SEED}:{station.station_id}")
 
-    rate = min(0.95, max(0.45, rng.gauss(turnout["mean"], turnout["std"])))
-    total_votes = int(round(census * rate))
+    rate = min(0.95, max(0.45, rng.gauss(config.turnout_mean, config.turnout_std)))
+    total_votes = int(round(station.census * rate))
     if total_votes <= 0:
         return None
 
     weights = [
-        max(p["share"], 1e-9) * math.exp(rng.gauss(0, NOISE_SIGMA)) for p in parties
+        max(p.share, 1e-9) * math.exp(rng.gauss(0, NOISE_SIGMA))
+        for p in config.parties
     ]
-    total = sum(weights)
-    weights = [w / total for w in weights]
+    weight_total = sum(weights)
+    counts = allocate_votes(total_votes, [w / weight_total for w in weights])
 
-    counts = allocate_votes(total_votes, weights)
-
-    ballots = [i for i, c in enumerate(counts) for _ in range(c)]
+    ballots = [i for i, count in enumerate(counts) for _ in range(count)]
     rng.shuffle(ballots)
 
-    start = station["_start"]
-    cumulative = [0] * len(parties)
+    cumulative = [0] * len(config.parties)
     records = []
-    for batch, offset in enumerate(range(0, len(ballots), 100), start=1):
-        chunk = ballots[offset : offset + 100]
-        when = min(start + timedelta(minutes=2 * batch), station["_end"])
-        for idx, n in Counter(chunk).items():
-            cumulative[idx] += n
+    for batch, offset in enumerate(range(0, len(ballots), BATCH_SIZE), start=1):
+        chunk = ballots[offset : offset + BATCH_SIZE]
+        when = min(station.start + timedelta(minutes=2 * batch), station.end)
+        for party_index, count in Counter(chunk).items():
+            cumulative[party_index] += count
             records.append(
-                {
-                    "candidacy": parties[idx],
-                    "sequence": batch,
-                    "scrutiny_date": when,
-                    "total_votes": total_votes,
-                    "votes": cumulative[idx],
-                }
+                Record(party_index, batch, when, total_votes, cumulative[party_index])
             )
 
-    return counts, records, total_votes
+    return StationOutcome(counts, records, total_votes)
+
+
+def maybe_incident(station: Station, config: Config, rng):
+    if rng.random() >= 0.02:
+        return None
+    return (
+        config.process_id,
+        station.province_id,
+        station.municipality_id,
+        station.municipality_name,
+        station.station_id,
+        uuid.uuid4(),
+        rng.choice(INCIDENT_REASONS),
+        config.election_date + timedelta(minutes=rng.randint(0, 180)),
+        "OPEN" if rng.random() < 0.5 else "RESOLVED",
+    )
+
+
+def collect_station(buffer: RowBuffer, station: Station, outcome: StationOutcome,
+                    config: Config, timing_rng, national: list[int]):
+    for party_index, votes in enumerate(outcome.counts):
+        national[party_index] += votes
+        if votes <= 0:
+            continue
+        party = config.parties[party_index]
+        candidacy_id = config.candidacy_ids[party.acronym]
+        buffer.candidacy_results.append((
+            config.process_id, candidacy_id, party.name, party.acronym,
+            station.province_id, station.municipality_id,
+            station.municipality_name, station.station_id, votes,
+        ))
+
+    for record in outcome.records:
+        party = config.parties[record.party_index]
+        buffer.records.append((
+            config.process_id, station.province_id, station.municipality_id,
+            station.municipality_name, station.station_id,
+            config.candidacy_ids[party.acronym], party.name, party.acronym,
+            uuid.uuid4(), record.sequence, record.scrutiny_date,
+            record.total_votes, record.votes,
+        ))
+
+    incident = maybe_incident(station, config, timing_rng)
+    if incident is not None:
+        buffer.incidents.append(incident)
 
 
 def truncate_all(session):
-    for table in TABLES:
+    for table, _ in INSERT_COLUMNS.values():
         session.execute(f'TRUNCATE {KEYSPACE}."{table}"')
 
 
 def prepare_statements(session):
-    return {
-        "candidacy": session.prepare(
-            f'INSERT INTO {KEYSPACE}."Candidacy" '
-            '("processId", "candidacyId", "name", "acronym", "type") VALUES (?, ?, ?, ?, ?)'
-        ),
-        "stationResult": session.prepare(
-            f'INSERT INTO {KEYSPACE}."STATION_HAS_RECORD_RECORD" '
-            '("processId", "provinceId", "municipalityId", "municipalityName", '
-            '"stationId", "candidacyId", "candidacyName", "candidacyAcronym", '
-            '"votes", "scrutinyDate") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-        ),
-        "candidacyResult": session.prepare(
-            f'INSERT INTO {KEYSPACE}."CANDIDACY_RECEIVES_VOTES_RECORD" '
-            '("processId", "candidacyId", "candidacyName", "candidacyAcronym", '
-            '"provinceId", "municipalityId", "municipalityName", "stationId", '
-            '"votes") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
-        ),
-        "processResult": session.prepare(
-            f'INSERT INTO {KEYSPACE}."PROCESS_HAS_CANDIDACY_CANDIDACY" '
-            '("processId", "candidacyId", "candidacyName", "candidacyAcronym", '
-            '"votes", "totalVotes", "percentage") VALUES (?, ?, ?, ?, ?, ?, ?)'
-        ),
-        "record": session.prepare(
-            f'INSERT INTO {KEYSPACE}."Record" '
-            '("processId", "provinceId", "municipalityId", "municipalityName", '
-            '"stationId", "candidacyId", "candidacyName", "candidacyAcronym", '
-            '"recordId", "sequence", "scrutinyDate", "totalVotes", "votes") '
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
-        ),
-        "minutes": session.prepare(
-            f'INSERT INTO {KEYSPACE}."ElectoralMinute" '
-            '("processId", "provinceId", "municipalityId", "stationId", '
-            '"minuteId", "scrutinyDate", "receptionDate", "status", '
-            '"documentHash", "version") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-        ),
-        "incident": session.prepare(
-            f'INSERT INTO {KEYSPACE}."Incident" '
-            '("processId", "provinceId", "municipalityId", "municipalityName", '
-            '"stationId", "incidentId", "description", "date", "status") '
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
-        ),
-    }
-
-
-def flush(session, stmt, rows, concurrency=64):
-    if rows:
-        execute_concurrent(
-            session,
-            [(stmt, params) for params in rows],
-            concurrency=concurrency,
-            raise_on_first_error=True,
+    statements = {}
+    for key, (table, columns) in INSERT_COLUMNS.items():
+        quoted = ", ".join(f'"{column}"' for column in columns)
+        marks = ", ".join(["?"] * len(columns))
+        statements[key] = session.prepare(
+            f'INSERT INTO {KEYSPACE}."{table}" ({quoted}) VALUES ({marks})'
         )
+    return statements
 
 
 def main():
@@ -195,194 +307,59 @@ def main():
     parser.add_argument("--config", default=str(PARTIES_FILE))
     args = parser.parse_args()
 
-    process_id, election_date, turnout, parties = load_config(args.config)
-    candidacy_ids = {
-        p["acronym"]: uuid.uuid5(uuid.NAMESPACE_URL, f"{process_id}:{p['acronym']}")
-        for p in parties
-    }
-
-    neo = GraphDatabase.driver(NEO4J_URI, auth=None)
-    stations = get_stations(neo)
-    neo.close()
-
+    config = load_config(args.config)
+    stations = load_stations()
     if args.limit:
         stations = stations[: args.limit]
-
-    by_section = defaultdict(list)
-    for st in stations:
-        by_section[st["sectionId"]].append(st)
-    for section_stations in by_section.values():
-        section_stations.sort(key=lambda s: s["stationId"])
-        eligible = section_stations[0]["eligible"]
-        n = len(section_stations)
-        for idx, st in enumerate(section_stations):
-            st["census"] = eligible // n + (1 if idx < eligible % n else 0)
+    assign_censuses(stations)
 
     cluster = Cluster(CASSANDRA_CONTACT_POINTS, port=CASSANDRA_PORT)
     session = cluster.connect(KEYSPACE)
+    try:
+        if args.reset:
+            truncate_all(session)
+        statements = prepare_statements(session)
 
-    if args.reset:
-        truncate_all(session)
+        rows = RowBuffer(candidacies=[
+            (config.process_id, config.candidacy_ids[p.acronym], p.name, p.acronym, p.type)
+            for p in config.parties
+        ])
+        national = [0] * len(config.parties)
 
-    stmts = prepare_statements(session)
-    flush(
-        session,
-        stmts["candidacy"],
-        [
+        for station in stations:
+            timing_rng = random.Random(f"{SEED}:timing:{station.station_id}")
+            station.start = config.election_date + timedelta(
+                minutes=timing_rng.randint(0, 60)
+            )
+            station.end = config.election_date + SCRUTINY_WINDOW
+
+            outcome = simulate_station(station, config)
+            if outcome is not None:
+                collect_station(rows, station, outcome, config, timing_rng, national)
+
+        total_votes = sum(national)
+        rows.process_results = [
             (
-                process_id,
-                candidacy_ids[p["acronym"]],
-                p["name"],
-                p["acronym"],
-                p["type"],
-            )
-            for p in parties
-        ],
-    )
-
-    rows = {
-        k: []
-        for k in (
-            "stationResult",
-            "candidacyResult",
-            "processResult",
-            "record",
-            "minutes",
-            "incident",
-        )
-    }
-    national = [0] * len(parties)
-
-    window = timedelta(hours=3)
-    for st in stations:
-        rng = random.Random(f"{SEED}:timing:{st['stationId']}")
-        st["_start"] = election_date + timedelta(minutes=rng.randint(0, 60))
-        st["_end"] = election_date + window
-
-        result = simulate_station(st, parties, turnout, st["census"])
-        if result is None:
-            continue
-        counts, records, total_votes = result
-        scrutiny_date = st["_start"]
-        prov = int(st["provinceId"])
-        mun = int(st["municipalityId"])
-
-        for idx, votes in enumerate(counts):
-            national[idx] += votes
-            if votes <= 0:
-                continue
-            cid = candidacy_ids[parties[idx]["acronym"]]
-            rows["stationResult"].append(
-                (
-                    process_id,
-                    prov,
-                    mun,
-                    st["municipalityName"],
-                    st["stationId"],
-                    cid,
-                    parties[idx]["name"],
-                    parties[idx]["acronym"],
-                    votes,
-                    scrutiny_date,
-                )
-            )
-
-        for rec in records:
-            rows["record"].append(
-                (
-                    process_id,
-                    prov,
-                    mun,
-                    st["municipalityName"],
-                    st["stationId"],
-                    candidacy_ids[rec["candidacy"]["acronym"]],
-                    rec["candidacy"]["name"],
-                    rec["candidacy"]["acronym"],
-                    uuid.uuid4(),
-                    rec["sequence"],
-                    rec["scrutiny_date"],
-                    rec["total_votes"],
-                    rec["votes"],
-                )
-            )
-
-        rows["minutes"].append(
-            (
-                process_id,
-                prov,
-                mun,
-                st["stationId"],
-                uuid.uuid4(),
-                scrutiny_date,
-                scrutiny_date + timedelta(minutes=rng.randint(10, 120)),
-                "COMPUTED" if rng.random() < 0.9 else "RECEIVED",
-                hashlib.sha256(
-                    f"{st['stationId']}|{total_votes}|{sum(counts)}".encode()
-                ).hexdigest(),
-                1,
-            )
-        )
-
-        if rng.random() < 0.02:
-            rows["incident"].append(
-                (
-                    process_id,
-                    prov,
-                    mun,
-                    st["municipalityName"],
-                    st["stationId"],
-                    uuid.uuid4(),
-                    rng.choice(INCIDENT_REASONS),
-                    election_date + timedelta(minutes=rng.randint(0, 180)),
-                    "OPEN" if rng.random() < 0.5 else "RESOLVED",
-                )
-            )
-
-    for (
-        pid,
-        prov,
-        mun,
-        municipality_name,
-        station_id,
-        cid,
-        name,
-        acronym,
-        votes,
-        _,
-    ) in rows["stationResult"]:
-        rows["candidacyResult"].append(
-            (pid, cid, name, acronym, prov, mun, municipality_name, station_id, votes)
-        )
-
-    total_votes = sum(national)
-    for idx, party in enumerate(parties):
-        votes = national[idx]
-        rows["processResult"].append(
-            (
-                process_id,
-                candidacy_ids[party["acronym"]],
-                party["name"],
-                party["acronym"],
-                votes,
-                total_votes,
+                config.process_id, config.candidacy_ids[party.acronym],
+                party.name, party.acronym, votes, total_votes,
                 round(votes * 100.0 / total_votes, 2) if total_votes else 0.0,
             )
-        )
+            for party, votes in zip(config.parties, national)
+        ]
 
-    for key, data in rows.items():
-        flush(session, stmts[key], data)
+        rows.flush(session, statements)
+    finally:
+        cluster.shutdown()
 
     summary = (
         ", ".join(
-            f"{p['acronym']} {national[i] / total_votes * 100:.1f}%"
-            for i, p in enumerate(parties)
+            f"{party.acronym} {national[i] / total_votes * 100:.1f}%"
+            for i, party in enumerate(config.parties)
         )
         if total_votes
         else "no votes"
     )
     print(f"Simulated {len(stations)} stations, {total_votes:,} votes: {summary}")
-
-    cluster.shutdown()
 
 
 if __name__ == "__main__":

@@ -3,23 +3,22 @@ title Secuencia - Recuento y escrutinio (Cassandra)
 
 actor "Mesa Electoral" as Mesa
 participant "Recepción\n(simulate_results.py)" as Ingest
-participant "Validador de actas" as Val
+participant "Validador de resultados" as Val
 database "Cassandra" as DB
 participant "Consolidación" as Cons
 actor "Junta Electoral" as Junta
 actor "Administración electoral" as Panel
 
-Mesa -> Ingest : Enviar acta y resultados
+Mesa -> Ingest : Enviar resultados de la mesa
 Ingest -> Val : Validar datos recibidos
 Val -> Val : Comprobar mesa, totales, versión e idempotencia
 
-alt Acta válida
-    Val -> DB : INSERT ElectoralMinute
+alt Resultados válidos
     Val -> DB : INSERT Record (records incrementales)
-    Val -> DB : Insertar o actualizar agregados\n(STATION_HAS_RECORD_RECORD,\nCANDIDACY_RECEIVES_VOTES_RECORD,\nPROCESS_HAS_CANDIDACY_CANDIDACY)
+    Val -> DB : Insertar o actualizar agregados\n(CANDIDACY_RECEIVES_VOTES_RECORD,\nPROCESS_HAS_CANDIDACY_CANDIDACY)
     DB --> Val : Confirmación
-    Val --> Ingest : Acta aceptada
-else Acta no válida
+    Val --> Ingest : Resultados aceptados
+else Resultados no válidos
     Val --> Ingest : Rechazo o solicitud de revisión
 end
 
@@ -31,6 +30,6 @@ Cons -> DB : Actualizar agregados
 Panel -> DB : Consultar resultados
 DB --> Panel : Resultados provisionales
 
-Junta -> DB : Consultar actas, records y agregados
+Junta -> DB : Consultar records y agregados
 DB --> Junta : Evidencias del escrutinio
 @enduml

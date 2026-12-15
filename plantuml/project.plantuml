@@ -142,15 +142,6 @@ package "Scrutiny Module (Cassandra)" {
     +status: String
   }
 
-  class ElectoralMinute {
-    +minuteId: UUID
-    +scrutinyDate: DateTime
-    +receptionDate: DateTime
-    +status: String
-    +documentHash: String
-    +version: Integer
-  }
-
   class Candidacy {
     +candidacyId: UUID
     +name: String
@@ -193,7 +184,6 @@ Candidacy "1" -- "*" Record : RECEIVES_VOTES
 
 Candidacy .[norank].> CandidacyType : TYPE
 
-PollingStation "1" -- "*" ElectoralMinute : HAS_MINUTE
 PollingStation "1" -- "*" Incident : HAS_INCIDENT
 
 ' ==========================================
