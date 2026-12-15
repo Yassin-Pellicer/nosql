@@ -1016,7 +1016,8 @@ módulo: \texttt{draw.py} lee la población elegible de Neo4j, ejecuta el sorteo
 de forma determinista y persiste en MongoDB el censo sincronizado, los sorteos,
 las designaciones, las notificaciones y las excusas. La auditoría no requiere un
 servicio aparte: queda registrada en \texttt{draws} mediante la semilla y los
-hashes de población y resultado.
+hashes de población y resultado. El contenido resultante puede recargarse sin
+repetir el sorteo mediante \texttt{dbcode/dump.js} y \texttt{./load-dumps.sh}.
 
 
 \begin{figure}[H]
@@ -1297,7 +1298,9 @@ consulta por la Administración electoral y la Junta Electoral.}
 \label{fig:scrutiny-sequence}
 \end{figure}
 
-Los resultados se generan y cargan con \texttt{simulate\_results.py}, que lee
+Los resultados pueden cargarse también desde el volcado ejecutable
+\texttt{dbcode/dump.cql} con \texttt{./load-dumps.sh}. Para regenerarlos desde
+cero se utiliza \texttt{simulate\_results.py}, que lee
 \texttt{parties.json} (partidos y porcentaje base de voto) y obtiene de Neo4j
 la estructura territorial (mesas, secciones, municipios, provincias y censo
 elegible). Para cada mesa simula la participación y el reparto de votos, emite
@@ -1343,6 +1346,7 @@ directorios de documentación y los archivos de PlantUML):
 .1 {\faFolderOpen\ \textbf{proyecto/}}.
 .2 {\faFolder\ cassandra/}.
 .3 {\faFolder\ dbcode/}.
+.4 {\faFileCode\ dump.cql}.
 .4 {\faFileCode\ queries.cql}.
 .4 {\faFileCode\ schema.cql}.
 .3 {\faFile\ docker-compose.yml}.
@@ -1355,8 +1359,11 @@ directorios de documentación y los archivos de PlantUML):
 .4 {\faTerminal\ run-queries.sh}.
 .2 {\faFile\ delete-all.sh}.
 .2 {\faFile\ init-all.sh}.
+.2 {\faTerminal\ load-dumps.sh}.
+.2 {\faTerminal\ start.sh}.
 .2 {\faFolder\ mongodb/}.
 .3 {\faFolder\ dbcode/}.
+.4 {\faFileCode\ dump.js}.
 .4 {\faFileCode\ queries.js}.
 .4 {\faFileCode\ schema.js}.
 .3 {\faFile\ docker-compose.yml}.
@@ -1380,8 +1387,17 @@ directorios de documentación y los archivos de PlantUML):
 
 Cada motor empaqueta su \texttt{docker-compose.yml}, sus \textbf{scripts}
 (\texttt{scripts/}) y su \textbf{código de datos} (\texttt{dbcode/}, con el
-esquema y las consultas; en Cassandra además el directorio \texttt{processes/}
-con los scripts Python de simulación y consulta). Los identificadores comunes
+esquema, las consultas y el volcado ejecutable \texttt{dump.js} o
+\texttt{dump.cql}; en Cassandra además el directorio \texttt{processes/} con los
+scripts Python de simulación y consulta). Los volcados incluidos en
+\texttt{mongodb/dbcode/dump.js} y \texttt{cassandra/dbcode/dump.cql} contienen
+aproximadamente la centésima parte (1/100) de los datos reales y permiten
+reemplazar el contenido de MongoDB y Cassandra directamente con
+\texttt{./load-dumps.sh}, sin ejecutar \texttt{draw.py} ni
+\texttt{simulate\_results.py}. Para poblar las bases de datos con el conjunto
+completo de datos es necesario ejecutar los scripts correspondientes
+(\texttt{draw.py} y \texttt{simulate\_results.py}, o directamente
+\texttt{./init-all.sh}). Los identificadores comunes
 (\texttt{processId}, \texttt{provinceId}, \texttt{municipalityId},
 \texttt{stationId}, \texttt{personId}, \texttt{candidacyId}) permiten
 relacionar los datos entre los tres motores sin duplicarlos.
@@ -1396,8 +1412,9 @@ tres principios:
   \item \textbf{Un motor por responsabilidad.} Cada motor es la fuente de
         verdad de una única parte del proceso y los demás solo guardan
         referencias.
-  \item \textbf{Carga dinámica, no ficheros estáticos.} Las bases de datos se
-        pueblan ejecutando código, no leyendo ficheros de datos precocinados.
+  \item \textbf{Carga dinámica con volcados ejecutables.} Las bases de datos se
+        pueblan ejecutando código; además, los volcados \texttt{dump.js} y
+        \texttt{dump.cql} permiten recargar su contenido sin regenerarlo.
   \item \textbf{Reproducibilidad.} Las cargas son deterministas (semilla por
         mesa o por \texttt{stationId}), de modo que el mismo escenario produce
         el mismo resultado.
@@ -1412,8 +1429,9 @@ fichero estático sin romper el flujo. Por otro lado, los resultados simulados
 de Cassandra (\texttt{simulate\_results.py}) son \textbf{demasiado numerosos}
 para caber en un fichero simple: con unas 2\,000 mesas y 7 candidaturas, cada
 mesa emite varios records incrementales, lo que suma decenas de miles de filas;
-generarlas de forma determinista a partir de una semilla es la única forma
-práctica de reproducir el escenario sin un volcado enorme.
+generarlas de forma determinista a partir de una semilla es la forma práctica de
+reproducir el escenario, si bien el proyecto incluye además los volcados
+\texttt{dump.js} y \texttt{dump.cql} como alternativa lista para cargar.
 
 El modelo de datos asume que la aplicación que gestiona el sistema mantiene
 coherente la información de los nodos de Neo4j. La actualización del grafo para
@@ -1446,6 +1464,16 @@ Pasos que realiza \texttt{init-all.sh}:
         secuencial (\texttt{init-cluster.sh}) y ejecuta
         \texttt{processes/simulate\_results.py --reset}.
 \end{enumerate}
+
+Como alternativa a los scripts de carga, \texttt{./load-dumps.sh} reemplaza el
+contenido de MongoDB y Cassandra por el de los volcados incluidos en
+\texttt{mongodb/dbcode/dump.js} y \texttt{cassandra/dbcode/dump.cql}. Estos
+volcados contienen aproximadamente 1/100 de los datos reales; poblar las bases
+de datos con el conjunto completo requiere ejecutar los scripts
+correspondientes (\texttt{draw.py} y \texttt{simulate\_results.py}, o
+\texttt{./init-all.sh}). Los volcados se ejecutan directamente con
+\texttt{mongosh} y \texttt{cqlsh} y requieren los contenedores en marcha y el
+esquema ya creado.
 
 \begin{itemize}[noitemsep]
   \item \textbf{Requisitos previos.} Docker con \texttt{docker compose},
@@ -1691,6 +1719,9 @@ autor.
                   \texttt{schema.js} y \texttt{schema.cql}.
             \item Implementación de los scripts de carga y simulación
                   (\texttt{draw.py} y \texttt{simulate\_results.py}).
+            \item Elaboración, con ayuda de la IA, de los volcados ejecutables
+                  \texttt{dump.js} y \texttt{dump.cql} y del script
+                  \texttt{load-dumps.sh}.
             \item Creación de scripts de consulta, auditoría y orquestación.
             \item Redacción de los ficheros \texttt{docker-compose.yml}.
           \end{itemize}
@@ -1735,8 +1766,9 @@ autor.
           generación de los esquemas (\texttt{setup.cypher}, \texttt{schema.js},
           \texttt{schema.cql}), de los scripts de carga y consulta
           (\texttt{draw.py}, \texttt{simulate\_results.py},
-          \texttt{run\_queries.py}), de los scripts de shell y de la
-          configuración de contenedores. El autor revisó y
+          \texttt{run\_queries.py}), de los volcados \texttt{dump.js} y
+          \texttt{dump.cql}, del script \texttt{load-dumps.sh}, de los scripts
+          de shell y de la configuración de contenedores. El autor revisó y
           validó esa implementación y los scripts que pueblan las bases de datos
           para asegurar su coherencia con las ideas y el diseño del proyecto.
   \end{itemize}
